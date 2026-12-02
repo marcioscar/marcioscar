@@ -146,16 +146,15 @@ private struct MapaMaratonas: View {
     /// prova cujo mapa da cidade está aberto por cima do mapa-múndi
     @State private var cidade: Maratona?
     @State private var satelite = false
-    @State private var passeio: Task<Void, Never>?
     @State private var voo: Task<Void, Never>?
 
     private var atual: Maratona? { store.todas.first { $0.id == selecionada } }
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.07, green: 0.20, blue: 0.38), Color(red: 0.03, green: 0.10, blue: 0.22)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Ilustrado.mar, Ilustrado.marFundo], startPoint: .top, endPoint: .bottom)
             MapaMundiDesenho(store: store, x: x, y: y, zoom: zoom, selecionada: selecionada) { m in
-                parar()
+                
                 if m.id == selecionada { voar(m) } else { selecionada = m.id }
             }
             .contentShape(Rectangle())
@@ -167,8 +166,22 @@ private struct MapaMaratonas: View {
                     .transition(.opacity)
             }
         }
+        .overlay(alignment: .topLeading) {
+            if cidade == nil {
+                FaixaTitulo(texto: "Minhas maratonas")
+                    .padding(.leading, 26)
+                    .padding(.top, ampliar == nil ? 64 : 18)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if cidade == nil, atual == nil {
+                RosaDosVentos().padding(.leading, 16).padding(.bottom, 18).allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .topTrailing) { botoes }
         .overlay(alignment: .bottom) { rodape }
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Ilustrado.tinta.opacity(0.5), lineWidth: 1.5).padding(5).allowsHitTesting(false))
         .clipped()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { novo in
             let primeira = tamanho == .zero
@@ -183,7 +196,7 @@ private struct MapaMaratonas: View {
             if let m = atual { voar(m) } else { voltar() }
         }
         .onChange(of: store.todas.count) { _, _ in if selecionada == nil { enquadrarProvas(animado: false) } }
-        .onDisappear { parar(); voo?.cancel() }
+        .onDisappear { voo?.cancel() }
     }
 
     /// Põe o mapa em (x, y, zoom) sem deixar sair do mundo.
@@ -196,7 +209,7 @@ private struct MapaMaratonas: View {
     private var arrastar: some Gesture {
         DragGesture(minimumDistance: 10)
             .onChanged { v in
-                if base == nil { base = (x, y); parar(); voo?.cancel(); fecharCidade() }
+                if base == nil { base = (x, y); voo?.cancel(); fecharCidade() }
                 guard let b = base else { return }
                 let e = MapaMundi.escala(tamanho, zoom: zoom)
                 // na página, o arrasto vertical é da rolagem
@@ -209,7 +222,7 @@ private struct MapaMaratonas: View {
     private var pinca: some Gesture {
         MagnifyGesture()
             .onChanged { v in
-                if baseZoom == nil { baseZoom = zoom; parar(); voo?.cancel(); fecharCidade() }
+                if baseZoom == nil { baseZoom = zoom; voo?.cancel(); fecharCidade() }
                 aplicar(x, y, (baseZoom ?? 1) * v.magnification)
             }
             .onEnded { _ in baseZoom = nil }
@@ -218,13 +231,12 @@ private struct MapaMaratonas: View {
     private var botoes: some View {
         VStack(spacing: 8) {
             if let ampliar { BotaoMapa(icone: "arrow.up.left.and.arrow.down.right", rotulo: "Tela cheia", acao: ampliar) }
-            BotaoMapa(icone: passeio == nil ? "play.fill" : "pause.fill", rotulo: "Passeio pelas provas", acao: alternarPasseio)
             if cidade != nil {
                 BotaoMapa(icone: satelite ? "map.fill" : "photo.fill", rotulo: "Trocar mapa") { satelite.toggle() }
             }
             if selecionada != nil || cidade != nil || zoom > 1.05 {
                 BotaoMapa(icone: "arrow.down.right.and.arrow.up.left", rotulo: "Ver todas as provas") {
-                    parar()
+                    
                     if selecionada == nil { voltar() } else { selecionada = nil }
                 }
             }
@@ -236,9 +248,9 @@ private struct MapaMaratonas: View {
     @ViewBuilder private var rodape: some View {
         if let m = atual {
             HStack(spacing: 10) {
-                Button { parar(); andar(-1) } label: { Image(systemName: "chevron.left").font(.headline).frame(width: 34, height: 44) }
+                Button { andar(-1) } label: { Image(systemName: "chevron.left").font(.headline).frame(width: 34, height: 44) }
                     .accessibilityLabel("Prova anterior")
-                Button { parar(); abrir(m) } label: {
+                Button { abrir(m) } label: {
                     HStack(spacing: 10) {
                         Text(m.bandeira).font(.title)
                         VStack(alignment: .leading, spacing: 1) {
@@ -250,7 +262,7 @@ private struct MapaMaratonas: View {
                         Image(systemName: "arrow.right.circle.fill").font(.title2).foregroundStyle(Tema.laranja)
                     }
                 }
-                Button { parar(); andar(1) } label: { Image(systemName: "chevron.right").font(.headline).frame(width: 34, height: 44) }
+                Button { andar(1) } label: { Image(systemName: "chevron.right").font(.headline).frame(width: 34, height: 44) }
                     .accessibilityLabel("Próxima prova")
             }
             .buttonStyle(.plain)
@@ -259,11 +271,13 @@ private struct MapaMaratonas: View {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
             .padding(10)
         } else {
-            Text("Arraste, aproxime e toque numa bandeira")
-                .font(.caption.weight(.medium))
+            Text("Arraste, aproxime e toque numa cidade")
+                .font(Ilustrado.letra(11))
+                .foregroundStyle(Ilustrado.tinta)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(.regularMaterial, in: Capsule())
+                .background(Ilustrado.papel, in: Capsule())
+                .overlay(Capsule().stroke(Ilustrado.tinta.opacity(0.6), lineWidth: 1))
                 .padding(.bottom, 14)
                 .allowsHitTesting(false)
         }
@@ -321,23 +335,6 @@ private struct MapaMaratonas: View {
         guard !l.isEmpty else { return }
         let i = l.firstIndex { $0.id == selecionada } ?? (passo > 0 ? -1 : 0)
         selecionada = l[(i + passo + l.count) % l.count].id
-    }
-
-    private func parar() { passeio?.cancel(); passeio = nil }
-
-    private func alternarPasseio() {
-        if passeio != nil { parar(); return }
-        let ordem = store.todas
-        let comeco = ordem.firstIndex { $0.id == selecionada }.map { $0 + 1 < ordem.count ? $0 + 1 : 0 } ?? 0
-        passeio = Task {
-            for m in ordem[comeco...] {
-                selecionada = m.id
-                try? await Task.sleep(for: .seconds(6))
-                if Task.isCancelled { return }
-            }
-            selecionada = nil
-            passeio = nil
-        }
     }
 }
 
