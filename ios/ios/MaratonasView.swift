@@ -401,40 +401,6 @@ private struct MapaCheio: View {
     }
 }
 
-// MARK: - Passaporte
-
-private struct Passaporte: View {
-    let store: MaratonasStore
-    var escolher: (Maratona) -> Void
-    /// toques seguidos no mesmo país passam de prova em prova
-    @State private var vez: [String: Int] = [:]
-
-    var body: some View {
-        Secao(titulo: "Passaporte", icone: "globe.americas.fill", tom: Tema.azul) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
-                ForEach(store.paises, id: \.codigo) { p in
-                    Button {
-                        let i = vez[p.codigo, default: 0] % p.provas.count
-                        vez[p.codigo] = i + 1
-                        escolher(p.provas[i])
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text(p.bandeira).font(.system(size: 34))
-                            Text(p.nome).font(.caption.weight(.bold)).foregroundStyle(Tema.texto).lineLimit(1).minimumScaleFactor(0.7)
-                            Text("\(p.provas.count) \(p.provas.count == 1 ? "prova" : "provas")").font(.caption2).foregroundStyle(Tema.textoSuave)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(Tema.fundo, in: RoundedRectangle(cornerRadius: 14))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            Text("Toque num país para o mapa voar até lá.").font(.caption).foregroundStyle(Tema.textoSuave)
-        }
-    }
-}
-
 // MARK: - Próxima / meta
 
 private struct BlocoMeta: View {
