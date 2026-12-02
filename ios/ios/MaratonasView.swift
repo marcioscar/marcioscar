@@ -10,7 +10,7 @@ struct MaratonasView: View {
     @State private var store = MaratonasStore()
     @State private var selecionada: String?
     @State private var detalhe: Maratona?
-    @State private var globoCheio = false
+    @State private var mapaCheio = false
     @Environment(\.scenePhase) private var fase
     var ajustes: () -> Void
 
@@ -29,13 +29,13 @@ struct MaratonasView: View {
                     }
                     if let p = store.painel, let melhor = store.melhor {
                         PainelTotais(store: store, melhor: melhor)
-                        GloboMaratonas(store: store, selecionada: $selecionada, abrir: { detalhe = $0 }, ampliar: { globoCheio = true })
-                            .frame(height: 430)
+                        MapaMaratonas(store: store, selecionada: $selecionada, abrir: { detalhe = $0 }, ampliar: { mapaCheio = true })
+                            .frame(height: 380)
                             .clipShape(RoundedRectangle(cornerRadius: 22))
-                            .id("globo")
+                            .id("mapa")
                         Passaporte(store: store) { m in
                             selecionada = m.id
-                            withAnimation { rolagem.scrollTo("globo", anchor: .top) }
+                            withAnimation { rolagem.scrollTo("mapa", anchor: .top) }
                         }
                         BlocoMeta(p: p, melhor: melhor)
                         GraficoTempos(store: store, abrir: { detalhe = $0 })
@@ -60,9 +60,9 @@ struct MaratonasView: View {
         .refreshable { await store.carregar() }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $detalhe) { MaratonaDetalheView(m: $0, store: store) }
-        .fullScreenCover(isPresented: $globoCheio) {
-            GloboCheio(store: store, selecionada: $selecionada) { m in
-                globoCheio = false
+        .fullScreenCover(isPresented: $mapaCheio) {
+            MapaCheio(store: store, selecionada: $selecionada) { m in
+                mapaCheio = false
                 detalhe = m
             }
         }
@@ -128,23 +128,22 @@ private struct PainelTotais: View {
     }
 }
 
-// MARK: - Globo
+// MARK: - Mapa-múndi
 
-private struct GloboMaratonas: View {
+private struct MapaMaratonas: View {
     let store: MaratonasStore
     @Binding var selecionada: String?
     var abrir: (Maratona) -> Void
     /// nil = já está em tela cheia
     var ampliar: (() -> Void)?
 
-    private static let inicio = (lat: 5.0, lng: -50.0)
-
-    @State private var lat = Self.inicio.lat
-    @State private var lng = Self.inicio.lng
+    @State private var x = 0.0
+    @State private var y = MapaMundi.centroY
     @State private var zoom = 1.0
-    @State private var base: (lat: Double, lng: Double)?
+    @State private var tamanho: CGSize = .zero
+    @State private var base: (x: Double, y: Double)?
     @State private var baseZoom: Double?
-    /// prova cujo mapa da cidade está aberto por cima do globo
+    /// prova cujo mapa da cidade está aberto por cima do mapa-múndi
     @State private var cidade: Maratona?
     @State private var satelite = false
     @State private var passeio: Task<Void, Never>?
@@ -154,8 +153,8 @@ private struct GloboMaratonas: View {
 
     var body: some View {
         ZStack {
-            RadialGradient(colors: [Color(red: 0.10, green: 0.13, blue: 0.24), Color(red: 0.03, green: 0.04, blue: 0.09)], center: .center, startRadius: 40, endRadius: 420)
-            GloboDesenho(store: store, lat: lat, lng: lng, zoom: zoom, selecionada: selecionada) { m in
+            LinearGradient(colors: [Color(red: 0.07, green: 0.20, blue: 0.38), Color(red: 0.03, green: 0.10, blue: 0.22)], startPoint: .top, endPoint: .bottom)
+            MapaMundiDesenho(store: store, x: x, y: y, zoom: zoom, selecionada: selecionada) { m in
                 parar()
                 if m.id == selecionada { voar(m) } else { selecionada = m.id }
             }
@@ -171,21 +170,38 @@ private struct GloboMaratonas: View {
         .overlay(alignment: .topTrailing) { botoes }
         .overlay(alignment: .bottom) { rodape }
         .clipped()
-        .onAppear { if let m = atual { voar(m) } }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { novo in
+            let primeira = tamanho == .zero
+            tamanho = novo
+            if primeira {
+                if let m = atual { voar(m, animado: false) } else { enquadrarProvas(animado: false) }
+            } else {
+                aplicar(x, y, zoom)
+            }
+        }
         .onChange(of: selecionada) { _, _ in
             if let m = atual { voar(m) } else { voltar() }
         }
+        .onChange(of: store.todas.count) { _, _ in if selecionada == nil { enquadrarProvas(animado: false) } }
         .onDisappear { parar(); voo?.cancel() }
+    }
+
+    /// Põe o mapa em (x, y, zoom) sem deixar sair do mundo.
+    private func aplicar(_ nx: Double, _ ny: Double, _ nz: Double) {
+        let z = min(14, max(1, nz))
+        let c = MapaMundi.limitar(x: nx, y: ny, zoom: z, tamanho: tamanho)
+        x = c.x; y = c.y; zoom = z
     }
 
     private var arrastar: some Gesture {
         DragGesture(minimumDistance: 10)
             .onChanged { v in
-                if base == nil { base = (lat, lng); parar(); voo?.cancel() }
+                if base == nil { base = (x, y); parar(); voo?.cancel(); fecharCidade() }
                 guard let b = base else { return }
-                lng = b.lng - v.translation.width * 0.35 / zoom
+                let e = MapaMundi.escala(tamanho, zoom: zoom)
                 // na página, o arrasto vertical é da rolagem
-                if ampliar == nil { lat = min(80, max(-80, b.lat + v.translation.height * 0.35 / zoom)) }
+                let ny = ampliar == nil ? b.y - v.translation.height / e : y
+                aplicar(b.x - v.translation.width / e, ny, zoom)
             }
             .onEnded { _ in base = nil }
     }
@@ -193,8 +209,8 @@ private struct GloboMaratonas: View {
     private var pinca: some Gesture {
         MagnifyGesture()
             .onChanged { v in
-                if baseZoom == nil { baseZoom = zoom; parar(); voo?.cancel() }
-                zoom = min(6, max(0.8, (baseZoom ?? 1) * v.magnification))
+                if baseZoom == nil { baseZoom = zoom; parar(); voo?.cancel(); fecharCidade() }
+                aplicar(x, y, (baseZoom ?? 1) * v.magnification)
             }
             .onEnded { _ in baseZoom = nil }
     }
@@ -206,8 +222,8 @@ private struct GloboMaratonas: View {
             if cidade != nil {
                 BotaoMapa(icone: satelite ? "map.fill" : "photo.fill", rotulo: "Trocar mapa") { satelite.toggle() }
             }
-            if selecionada != nil || zoom > 1.2 {
-                BotaoMapa(icone: "globe", rotulo: "Ver o mundo") {
+            if selecionada != nil || cidade != nil || zoom > 1.05 {
+                BotaoMapa(icone: "arrow.down.right.and.arrow.up.left", rotulo: "Ver todas as provas") {
                     parar()
                     if selecionada == nil { voltar() } else { selecionada = nil }
                 }
@@ -243,7 +259,7 @@ private struct GloboMaratonas: View {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
             .padding(10)
         } else {
-            Text("Gire, aproxime e toque numa bandeira")
+            Text("Arraste, aproxime e toque numa bandeira")
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
@@ -253,26 +269,51 @@ private struct GloboMaratonas: View {
         }
     }
 
-    /// Gira até a cidade, aproxima e só então abre o mapa dela.
-    private func voar(_ m: Maratona) {
+    private func fecharCidade() {
+        if cidade != nil { withAnimation(.easeOut(duration: 0.25)) { cidade = nil } }
+    }
+
+    /// Desliza até a cidade, aproxima e só então abre o mapa dela.
+    private func voar(_ m: Maratona, animado: Bool = true) {
         guard let p = store.pontos[m.id] else { return }
         voo?.cancel()
-        withAnimation(.easeOut(duration: 0.25)) { cidade = nil }
-        // pelo caminho mais curto em volta do globo
-        let delta = (p.longitude - lng + 540).truncatingRemainder(dividingBy: 360) - 180
-        let alvo = lng + (delta < -180 ? delta + 360 : delta)
-        withAnimation(.easeInOut(duration: 1.4)) { lat = p.latitude; lng = alvo; zoom = 2.6 }
+        fecharCidade()
+        let alvo = MapaMundi.projetar(lat: p.latitude, lng: p.longitude)
+        if animado {
+            withAnimation(.easeInOut(duration: 1.2)) { aplicar(alvo.x, alvo.y, 7) }
+        } else {
+            aplicar(alvo.x, alvo.y, 7)
+        }
         voo = Task {
-            try? await Task.sleep(for: .seconds(1.8))
+            try? await Task.sleep(for: .seconds(animado ? 1.5 : 0.3))
             if Task.isCancelled { return }
             withAnimation(.easeIn(duration: 0.5)) { cidade = m }
         }
     }
 
+    /// Enquadra todas as cidades onde houve maratona.
+    private func enquadrarProvas(animado: Bool = true) {
+        let pts = store.todas.compactMap { store.pontos[$0.id] }.map { MapaMundi.projetar(lat: $0.latitude, lng: $0.longitude) }
+        var alvo = (x: 0.0, y: MapaMundi.centroY, zoom: 1.0)
+        if let x0 = pts.map(\.x).min(), let x1 = pts.map(\.x).max(), let y0 = pts.map(\.y).min(), let y1 = pts.map(\.y).max(),
+           tamanho.width > 0 {
+            // folga para as bandeiras e para o cartão de baixo
+            let l = max((x1 - x0) * 1.25, 0.6), a = max((y1 - y0) * 1.6, 0.4)
+            let e1 = MapaMundi.escala(tamanho, zoom: 1)
+            let z = min(tamanho.width / l, tamanho.height / a) / e1
+            alvo = (x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 0.06, zoom: min(4, max(1, z)))
+        }
+        if animado {
+            withAnimation(.easeInOut(duration: 1.1)) { aplicar(alvo.x, alvo.y, alvo.zoom) }
+        } else {
+            aplicar(alvo.x, alvo.y, alvo.zoom)
+        }
+    }
+
     private func voltar() {
         voo?.cancel()
-        withAnimation(.easeOut(duration: 0.3)) { cidade = nil }
-        withAnimation(.easeInOut(duration: 1.2)) { zoom = 1 }
+        fecharCidade()
+        enquadrarProvas()
     }
 
     private func andar(_ passo: Int) {
@@ -344,14 +385,14 @@ private struct BotaoMapa: View {
     }
 }
 
-private struct GloboCheio: View {
+private struct MapaCheio: View {
     let store: MaratonasStore
     @Binding var selecionada: String?
     var abrir: (Maratona) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        GloboMaratonas(store: store, selecionada: $selecionada, abrir: abrir, ampliar: nil)
+        MapaMaratonas(store: store, selecionada: $selecionada, abrir: abrir, ampliar: nil)
             .overlay(alignment: .topTrailing) {
                 BotaoMapa(icone: "xmark", rotulo: "Fechar mapa") { dismiss() }.padding(12)
             }
