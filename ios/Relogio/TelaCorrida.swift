@@ -1,0 +1,236 @@
+import SwiftUI
+
+/// Durante a corrida: controles à esquerda, tela principal no meio, lista de etapas à direita.
+struct TelaCorrida: View {
+    private let g = Gravador.shared
+    @State private var pagina = 1
+
+    var body: some View {
+        NavigationStack {
+            TabView(selection: $pagina) {
+                Controles(voltar: { withAnimation { pagina = 1 } }).tag(0)
+                Principal().tag(1)
+                if !g.passos.isEmpty { ListaPassos().tag(2) }
+            }
+            .tabViewStyle(.page)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text(Fmt.tempo(g.decorrido(em: ctx.date)))
+                            .font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(g.estado == .pausado ? .orange : .yellow)
+                    }
+                }
+            }
+            .overlay {
+                if g.estado == .terminando || g.estado == .preparando {
+                    ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.6))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - tela principal
+
+private struct Principal: View {
+    private let g = Gravador.shared
+    @Environment(\.isLuminanceReduced) private var aod
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            if g.passos.isEmpty {
+                livre
+            } else if g.planoCompleto {
+                completo
+            } else if let p = g.passoAtual {
+                guiada(p, agora: ctx.date)
+            }
+        }
+        .padding(.horizontal, 2)
+    }
+
+    // corrida com treino: etapa, quanto falta, faixa, pace da etapa, progresso
+    private func guiada(_ p: Passo, agora: Date) -> some View {
+        let f = g.falta(em: agora)
+        return PainelGuiado(d: DadosPainel(
+            passo: p, pausado: g.estado == .pausado, faltaMetros: f.metros, faltaSegundos: f.segundos,
+            paceAtual: g.paceAtual, situacao: g.situacao, paceEtapa: g.paceDoPasso(em: agora),
+            passos: g.passos, indice: g.indice, progresso: g.progressoDoPasso(em: agora),
+            distancia: g.distancia, fc: g.fc), aod: aod)
+    }
+
+    private var fcView: some View { IndicadorFC(fc: g.fc) }
+
+    // volta em andamento e a última fechada
+    private var voltaAtual: some View {
+        HStack(spacing: 6) {
+            Text("VOLTA \(g.voltas.count + 1)").foregroundStyle(.yellow)
+            Text("\(Fmt.km(g.distanciaNaVolta)) km")
+            if let u = g.voltas.last, let p = u.pace {
+                Spacer(minLength: 0)
+                Text("ant. \(Fmt.pace(p))").foregroundStyle(.secondary)
+            }
+        }
+        .font(.system(size: 12, weight: .semibold, design: .rounded))
+    }
+
+    // todos os passos cumpridos
+    private var completo: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 34)).foregroundStyle(.green)
+            Text("Treino completo!").font(.headline)
+            Text("\(Fmt.km(g.distancia)) km").font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+            Text("Deslize para a esquerda para terminar.").font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // corrida livre: pace atual grande, distância e FC
+    private var livre: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(g.estado == .pausado ? "PAUSADO" : "CORRIDA LIVRE")
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(g.estado == .pausado ? .orange : .green)
+            HStack(alignment: .lastTextBaseline, spacing: 3) {
+                Text(Fmt.pace(g.paceAtual)).font(.system(size: 44, weight: .bold, design: .rounded))
+                Text("/km").font(.system(size: 13, weight: .semibold))
+            }
+            Text("PACE ATUAL").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+            Spacer(minLength: 2)
+            voltaAtual
+            HStack(alignment: .lastTextBaseline, spacing: 3) {
+                Text(Fmt.km(g.distancia)).font(.system(size: 32, weight: .bold, design: .rounded))
+                Text("km").font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: 0)
+                fcView
+            }
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+    }
+}
+
+// MARK: - controles
+
+private struct Controles: View {
+    private let g = Gravador.shared
+    var voltar: () -> Void
+    @State private var confirmar = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                botao(g.estado == .pausado ? "Retomar" : "Pausar",
+                      icone: g.estado == .pausado ? "play.fill" : "pause.fill", cor: .yellow) {
+                    if g.estado == .pausado { g.retomar() } else { g.pausar() }
+                    voltar()
+                }
+                botao("Terminar", icone: "xmark", cor: .red) { confirmar = true }
+            }
+            if !g.passos.isEmpty && !g.planoCompleto {
+                botao("Próxima etapa", icone: "forward.end.fill", cor: .green) {
+                    g.proximoPasso()
+                    voltar()
+                }
+            } else {
+                botao("Volta", icone: "flag.fill", cor: .green) {
+                    g.marcarVolta()
+                    voltar()
+                }
+            }
+        }
+        .padding(.horizontal, 4)
+        .confirmationDialog("Terminar a corrida?", isPresented: $confirmar, titleVisibility: .visible) {
+            Button("Salvar") { Task { await g.terminar(salvar: true) } }
+            Button("Descartar", role: .destructive) { Task { await g.terminar(salvar: false) } }
+            Button("Continuar correndo", role: .cancel) {}
+        }
+    }
+
+    private func botao(_ titulo: String, icone: String, cor: Color, acao: @escaping () -> Void) -> some View {
+        Button(action: acao) {
+            VStack(spacing: 4) {
+                Image(systemName: icone).font(.system(size: 20, weight: .bold))
+                Text(titulo).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 60)
+        }
+        .tint(cor)
+        .foregroundStyle(cor)
+    }
+}
+
+// MARK: - lista de etapas
+
+private struct ListaPassos: View {
+    private let g = Gravador.shared
+
+    var body: some View {
+        ScrollViewReader { leitor in
+            List(g.passos) { p in
+                let estado: LinhaPasso.EstadoLinha = (p.id < g.indice || g.planoCompleto) ? .feito : (p.id == g.indice ? .atual : .futuro)
+                LinhaPasso(p: p, estado: estado).id(p.id)
+            }
+            .onAppear { leitor.scrollTo(g.indice, anchor: .center) }
+            .onChange(of: g.indice) { _, i in withAnimation { leitor.scrollTo(i, anchor: .center) } }
+        }
+    }
+}
+
+// MARK: - resumo
+
+struct TelaResumo: View {
+    let resumo: Resumo
+    var fechar: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(resumo.salvo ? "Salvo no app Saúde" : "Não salvo",
+                      systemImage: resumo.salvo ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(resumo.salvo ? .green : .orange)
+                Text(resumo.titulo).font(.headline)
+                item("Distância", "\(Fmt.km(resumo.distancia)) km")
+                item("Tempo", Fmt.tempo(resumo.duracao))
+                item("Pace médio", "\(Fmt.pace(resumo.paceMedio)) /km")
+                if let fc = resumo.fcMedia { item("FC média", "\(Int(fc)) bpm") }
+                if resumo.voltas.count > 1 {
+                    Text("SEGMENTOS").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary).padding(.top, 4)
+                    ForEach(resumo.voltas) { LinhaVolta(v: $0) }
+                }
+                Button("OK", action: fechar).padding(.top, 6)
+            }
+        }
+    }
+
+    private func item(_ nome: String, _ valor: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(nome.uppercased()).font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+            Text(valor).font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
+        }
+    }
+}
+
+/// Segmento no resumo: número (ou etapa), tempo, pace e distância.
+struct LinhaVolta: View {
+    let v: Volta
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let r = v.rotulo { Text(r).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary) }
+            HStack(spacing: 6) {
+                if v.rotulo == nil { Text("\(v.id)").foregroundStyle(.secondary).frame(width: 16, alignment: .leading) }
+                Text(Fmt.tempo(v.duracao)).foregroundStyle(.yellow)
+                Spacer(minLength: 0)
+                Text(Fmt.pace(v.pace)).foregroundStyle(.cyan)
+                Text(Fmt.km(v.distancia, casas: 2)).frame(minWidth: 34, alignment: .trailing)
+            }
+            .font(.system(size: 14, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+        }
+        .padding(.vertical, 2)
+    }
+}

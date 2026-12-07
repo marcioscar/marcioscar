@@ -197,11 +197,27 @@ enum DetalhesTreino {
         return nil
     }
 
-    /// Voltas: segmentos (com início e fim) ou, se houver só marcas de volta, os trechos entre elas.
+    /// O relógio grava sozinho um segmento a cada km e a cada milha (duas séries sobrepostas), além dos que você marca.
+    /// Os automáticos começam numa marca exata de km/milha e têm 1 km/1 milha (ou vão até o fim da corrida).
+    static func ehParcialAutomatica(_ e: EventoPayload, inicioTreino: Date, fimTreino: Date, amostras: [AmostraDistancia]) -> Bool {
+        let noInicio = metros(entre: inicioTreino, e: e.inicio, amostras: amostras)
+        let tamanho = metros(entre: e.inicio, e: e.fim, amostras: amostras)
+        let vaiAteOFim = abs(e.fim.timeIntervalSince(fimTreino)) < 5
+        for unidade in [1000.0, 1609.344] {
+            let resto = noInicio.truncatingRemainder(dividingBy: unidade)
+            let naMarca = min(resto, unidade - resto) < 25
+            let inteiro = abs(tamanho - unidade) < unidade * 0.03
+            if naMarca && (inteiro || (vaiAteOFim && tamanho < unidade)) { return true }
+        }
+        return false
+    }
+
+    /// Voltas: segmentos marcados por você (com início e fim) ou, se houver só marcas de volta, os trechos entre elas.
     static func voltas(eventos: [EventoPayload], inicio: Date, fim: Date, amostras: [AmostraDistancia], fc: [AmostraFC], pausas: [DateInterval]) -> [VoltaPayload] {
         var trechos: [(String, Date, Date)] = []
 
-        let segmentos = eventos.filter { $0.tipo == "segment" && $0.fim > $0.inicio }.sorted { $0.inicio < $1.inicio }
+        let todos = eventos.filter { $0.tipo == "segment" && $0.fim > $0.inicio }.sorted { $0.inicio < $1.inicio }
+        let segmentos = todos.filter { !ehParcialAutomatica($0, inicioTreino: inicio, fimTreino: fim, amostras: amostras) }
         if !segmentos.isEmpty {
             trechos = segmentos.map { ("segmento", $0.inicio, $0.fim) }
         } else {

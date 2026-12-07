@@ -162,7 +162,7 @@ enum ConstrutorResultado {
         if voltas.count >= 2, voltas.allSatisfy({ $0.tipo == "etapa" }) {
             candidatas = nomearEtapas(voltas)
         } else {
-            guard voltas.count >= 3 else { return [] }
+            guard voltas.count >= 2 else { return [] }
             let ordenadas = voltas.sorted { $0.inicio < $1.inicio }
             var sobrepostas = 0
             for i in 1..<ordenadas.count where ordenadas[i].inicio < ordenadas[i - 1].fim.addingTimeInterval(-1) { sobrepostas += 1 }

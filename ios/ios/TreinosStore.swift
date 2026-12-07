@@ -55,6 +55,7 @@ final class TreinosStore {
             info = r
             TabelaZonas.atualizar(r.zonas)
             sessoes = r.sessoes.sorted { $0.data < $1.data }
+            ConexaoRelogio.shared.enviar(r)
             erro = nil
             await removerOrfaosDoRelogio(r)
         } catch {
