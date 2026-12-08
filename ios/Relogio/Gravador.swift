@@ -1,4 +1,5 @@
 import CoreLocation
+import CoreMotion
 import HealthKit
 import SwiftUI
 import WatchKit
@@ -10,6 +11,7 @@ struct Resumo {
     var fcMedia: Double?
     var salvo: Bool
     var voltas: [Volta] = []
+    var subidaM: Double? = nil
     var paceMedio: Double? { distancia > 50 ? duracao / (distancia / 1000) : nil }
 }
 
@@ -79,6 +81,14 @@ final class Gravador: NSObject {
     private var builder: HKLiveWorkoutBuilder?
     private var rota: HKWorkoutRouteBuilder?
     private let gps = CLLocationManager()
+    private let altimetro = CMAltimeter()
+    private var altitudeRef: Double?
+    /// Subida acumulada pelo barômetro (m), como o app Exercício
+    private(set) var subida = 0.0
+    // métricas de corrida ao vivo
+    private(set) var potencia: Double?
+    private(set) var cadencia: Double?
+    private(set) var contatoSolo: Double?
 
     #if DEBUG
     private var tempoDemo: TimeInterval?
@@ -140,7 +150,9 @@ final class Gravador: NSObject {
 
     private var tiposLeitura: Set<HKObjectType> {
         [HKQuantityType(.heartRate), HKQuantityType(.distanceWalkingRunning), HKQuantityType(.activeEnergyBurned),
-         HKQuantityType(.runningSpeed), HKObjectType.workoutType()]
+         HKQuantityType(.runningSpeed), HKQuantityType(.runningPower), HKQuantityType(.runningStrideLength),
+         HKQuantityType(.runningVerticalOscillation), HKQuantityType(.runningGroundContactTime),
+         HKQuantityType(.stepCount), HKObjectType.workoutType()]
     }
 
     func pedirPermissoes() async {
@@ -195,6 +207,7 @@ final class Gravador: NSObject {
             estado = .correndo
             salvarEstado()
             iniciarRelogio()
+            iniciarAltimetro()
             WKInterfaceDevice.current().play(.start)
         } catch {
             erro = "Não deu para começar: \(error.localizedDescription)"
@@ -288,6 +301,9 @@ final class Gravador: NSObject {
                     meta["TreinoSessaoId"] = s.id
                     meta["TreinoTitulo"] = s.titulo
                 }
+                if subida > 0 {
+                    meta[HKMetadataKeyElevationAscended] = HKQuantity(unit: .meter(), doubleValue: subida)
+                }
                 try? await builder.addMetadata(meta)
                 let eventos = segmentos.map { v in
                     HKWorkoutEvent(type: .segment, dateInterval: DateInterval(start: v.inicio, end: max(v.fim, v.inicio)),
@@ -305,7 +321,8 @@ final class Gravador: NSObject {
             erro = "Problema ao salvar: \(error.localizedDescription)"
         }
         resumo = Resumo(titulo: titulo, distancia: distancia, duracao: duracao,
-                        fcMedia: contaFc > 0 ? somaFc / contaFc : nil, salvo: salvo, voltas: segmentos)
+                        fcMedia: contaFc > 0 ? somaFc / contaFc : nil, salvo: salvo, voltas: segmentos,
+                        subidaM: subida > 0 ? subida : nil)
         WKInterfaceDevice.current().play(.stop)
         limpar()
         estado = salvar ? .terminado : .parado
@@ -343,6 +360,7 @@ final class Gravador: NSObject {
             inicioVoltaTempo = e.inicioVoltaTempo
             inicioVoltaDistancia = e.inicioVoltaDistancia
             inicioVoltaData = e.inicioVoltaData
+            subida = e.subida ?? 0
         } else {
             prepararPlano(nil)
         }
@@ -350,6 +368,7 @@ final class Gravador: NSObject {
             distancia = d.doubleValue(for: .meter())
         }
         estado = sessaoHK.state == .paused ? .pausado : .correndo
+        iniciarAltimetro()
         iniciarGPS()
         iniciarRelogio()
     }
@@ -369,6 +388,11 @@ final class Gravador: NSObject {
         amostras = []
         somaFc = 0
         contaFc = 0
+        subida = 0
+        altitudeRef = nil
+        potencia = nil
+        cadencia = nil
+        contatoSolo = nil
         inicioPassoTempo = 0
         inicioPassoDistancia = 0
         transicao = nil
@@ -507,19 +531,47 @@ final class Gravador: NSObject {
         var inicioVoltaTempo: TimeInterval
         var inicioVoltaDistancia: Double
         var inicioVoltaData: Date
+        var subida: Double?
     }
 
     private func salvarEstado() {
         let e = EstadoSalvo(sessao: sessao, indice: indice, inicioPassoTempo: inicioPassoTempo,
                             inicioPassoDistancia: inicioPassoDistancia, planoCompleto: planoCompleto,
                             voltas: voltas, inicioVoltaTempo: inicioVoltaTempo,
-                            inicioVoltaDistancia: inicioVoltaDistancia, inicioVoltaData: inicioVoltaData)
+                            inicioVoltaDistancia: inicioVoltaDistancia, inicioVoltaData: inicioVoltaData,
+                            subida: subida)
         UserDefaults.standard.set(try? JSONEncoder().encode(e), forKey: Self.chaveEstado)
+    }
+
+    // MARK: barômetro (subida acumulada)
+
+    /// Soma só as subidas da altitude relativa, ignorando oscilações menores que 1 m.
+    private func iniciarAltimetro() {
+        guard CMAltimeter.isRelativeAltitudeAvailable() else { return }
+        altitudeRef = nil
+        altimetro.startRelativeAltitudeUpdates(to: .main) { [weak self] dado, _ in
+            guard let dado else { return }
+            let alt = dado.relativeAltitude.doubleValue
+            MainActor.assumeIsolated { self?.registrarAltitude(alt) }
+        }
+    }
+
+    private func registrarAltitude(_ alt: Double) {
+        guard let ref = altitudeRef else { altitudeRef = alt; return }
+        // pausado: acompanha a altitude sem contar subida
+        guard estado == .correndo else { altitudeRef = alt; return }
+        if alt - ref >= 1 {
+            subida += alt - ref
+            altitudeRef = alt
+        } else if alt < ref {
+            altitudeRef = alt
+        }
     }
 
     private func limpar() {
         relogio?.cancel()
         relogio = nil
+        altimetro.stopRelativeAltitudeUpdates()
         gps.stopUpdatingLocation()
         sessaoHK = nil
         builder = nil
@@ -528,6 +580,12 @@ final class Gravador: NSObject {
     }
 
     // MARK: dados que chegam do relógio
+
+    fileprivate func receberMetricas(potencia p: Double?, cadencia c: Double?, contato g: Double?) {
+        if let p { potencia = p }
+        if let c { cadencia = c }
+        if let g { contatoSolo = g }
+    }
 
     fileprivate func receber(distancia d: Double?, fc novaFc: Double?, velocidade: Double?) {
         if let novaFc {
@@ -598,6 +656,7 @@ extension Gravador: HKLiveWorkoutBuilderDelegate {
 
     nonisolated func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
         var d: Double?, f: Double?, v: Double?
+        var pot: Double?, cad: Double?, gct: Double?
         for tipo in collectedTypes {
             guard let q = tipo as? HKQuantityType, let st = workoutBuilder.statistics(for: q) else { continue }
             switch q {
@@ -607,9 +666,23 @@ extension Gravador: HKLiveWorkoutBuilderDelegate {
                 f = st.mostRecentQuantity()?.doubleValue(for: HKUnit.count().unitDivided(by: .minute()))
             case HKQuantityType(.runningSpeed):
                 v = st.mostRecentQuantity()?.doubleValue(for: HKUnit.meter().unitDivided(by: .second()))
+            case HKQuantityType(.runningPower):
+                pot = st.mostRecentQuantity()?.doubleValue(for: .watt())
+            case HKQuantityType(.runningGroundContactTime):
+                gct = st.mostRecentQuantity()?.doubleValue(for: .secondUnit(with: .milli))
+            case HKQuantityType(.stepCount):
+                // passos da última amostra ÷ duração dela = passos por minuto
+                if let q = st.mostRecentQuantity()?.doubleValue(for: .count()),
+                   let intervalo = st.mostRecentQuantityDateInterval(), intervalo.duration >= 2 {
+                    cad = q / (intervalo.duration / 60)
+                }
             default:
                 break
             }
+        }
+        if pot != nil || cad != nil || gct != nil {
+            let (p, c, g) = (pot, cad, gct)
+            Task { @MainActor in self.receberMetricas(potencia: p, cadencia: c, contato: g) }
         }
         guard d != nil || f != nil || v != nil else { return }
         let (dist, freq, vel) = (d, f, v)

@@ -138,6 +138,15 @@ private struct Metricas: View {
         .minimumScaleFactor(0.7)
     }
 
+    private func metrica(_ valor: String?, _ unidade: String) -> some View {
+        HStack(alignment: .lastTextBaseline, spacing: 1) {
+            Text(valor ?? "--").font(.system(size: 14, weight: .semibold, design: .rounded))
+            Text(unidade).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             VStack(alignment: .leading, spacing: 2) {
@@ -150,6 +159,14 @@ private struct Metricas: View {
                 linha(Fmt.pace(g.paceAtual), "/km", "PACE\nATUAL", cor: g.situacao == .semFaixa ? .white : g.situacao.cor)
                 linha(Fmt.pace(g.paceMedio(em: ctx.date)), "/km", "PACE\nMÉDIO")
                 linha(Fmt.km(g.distancia), "km", "TOTAL", cor: .green)
+                // métricas de corrida do relógio, numa linha só
+                HStack(spacing: 8) {
+                    metrica(g.potencia.map { "\(Int($0))" }, "W")
+                    metrica(g.cadencia.map { "\(Int($0))" }, "spm")
+                    metrica(g.contatoSolo.map { "\(Int($0))" }, "ms")
+                    metrica("\(Int(g.subida.rounded()))", "m↑")
+                }
+                .padding(.top, 2)
             }
             .padding(.horizontal, 2)
         }
@@ -241,6 +258,7 @@ struct TelaResumo: View {
                 item("Tempo", Fmt.tempo(resumo.duracao))
                 item("Pace médio", "\(Fmt.pace(resumo.paceMedio)) /km")
                 if let fc = resumo.fcMedia { item("FC média", "\(Int(fc)) bpm") }
+                if let s = resumo.subidaM { item("Subida", "\(Int(s.rounded())) m") }
                 if resumo.voltas.count > 1 {
                     Text("SEGMENTOS").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary).padding(.top, 4)
                     ForEach(resumo.voltas) { LinhaVolta(v: $0) }
