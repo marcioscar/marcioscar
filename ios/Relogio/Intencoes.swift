@@ -34,3 +34,25 @@ struct ComecarCorrida: StartWorkoutIntent {
         return .result()
     }
 }
+
+/// Botão lateral + botão de ação juntos (e "pausar treino" pela Siri).
+struct PausarCorrida: PauseWorkoutIntent {
+    static let title: LocalizedStringResource = "Pausar corrida"
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        Gravador.shared.pausar()
+        return .result()
+    }
+}
+
+/// Os dois botões de novo retomam.
+struct RetomarCorrida: ResumeWorkoutIntent {
+    static let title: LocalizedStringResource = "Retomar corrida"
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        Gravador.shared.retomar()
+        return .result()
+    }
+}

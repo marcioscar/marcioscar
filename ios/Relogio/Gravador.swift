@@ -225,13 +225,22 @@ final class Gravador: NSObject {
         estado = .parado
     }
 
-    /// Botão de ação: 1º toque prepara (GPS), 2º toque dá a largada.
+    /// Botão de ação. O relógio exige que o treino comece de fato quando o botão é apertado
+    /// (só preparar conta como falha), então: parado → começa já; na tela de espera → dá a largada;
+    /// correndo → marca volta (corrida livre) ou passa a etapa sem meta.
     func botaoDeAcao(treinoDeHoje: Bool) async {
         switch estado {
         case .aguardando:
             await iniciar()
         case .parado, .terminado:
             await comecar(treinoDeHoje ? TreinosRelogio.shared.hoje.first : nil)
+            await iniciar()
+        case .correndo:
+            if passos.isEmpty || planoCompleto {
+                marcarVolta()
+            } else if let p = passoAtual, p.etapa.distanciaM == nil, p.etapa.tempoSeg == nil {
+                proximoPasso()
+            }
         default:
             break
         }
