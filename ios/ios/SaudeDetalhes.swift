@@ -199,7 +199,8 @@ enum DetalhesTreino {
 
     /// O relógio grava sozinho um segmento a cada km e a cada milha (duas séries sobrepostas), além dos que você marca.
     /// Os automáticos começam numa marca exata de km/milha e têm 1 km/1 milha (ou vão até o fim da corrida).
-    static func ehParcialAutomatica(_ e: EventoPayload, inicioTreino: Date, fimTreino: Date, amostras: [AmostraDistancia]) -> Bool {
+    /// Devolve a unidade (1000 ou 1609,344 m) do segmento automático, ou nil se foi marcado por você.
+    static func unidadeAutomatica(_ e: EventoPayload, inicioTreino: Date, fimTreino: Date, amostras: [AmostraDistancia]) -> Double? {
         let noInicio = metros(entre: inicioTreino, e: e.inicio, amostras: amostras)
         let tamanho = metros(entre: e.inicio, e: e.fim, amostras: amostras)
         let vaiAteOFim = abs(e.fim.timeIntervalSince(fimTreino)) < 5
@@ -207,9 +208,9 @@ enum DetalhesTreino {
             let resto = noInicio.truncatingRemainder(dividingBy: unidade)
             let naMarca = min(resto, unidade - resto) < 25
             let inteiro = abs(tamanho - unidade) < unidade * 0.03
-            if naMarca && (inteiro || (vaiAteOFim && tamanho < unidade)) { return true }
+            if naMarca && (inteiro || (vaiAteOFim && tamanho < unidade)) { return unidade }
         }
-        return false
+        return nil
     }
 
     /// Voltas: segmentos marcados por você (com início e fim) ou, se houver só marcas de volta, os trechos entre elas.
@@ -217,24 +218,30 @@ enum DetalhesTreino {
         var trechos: [(String, Date, Date)] = []
 
         let todos = eventos.filter { $0.tipo == "segment" && $0.fim > $0.inicio }.sorted { $0.inicio < $1.inicio }
-        let segmentos = todos.filter { !ehParcialAutomatica($0, inicioTreino: inicio, fimTreino: fim, amostras: amostras) }
+        let unidades = todos.map { unidadeAutomatica($0, inicioTreino: inicio, fimTreino: fim, amostras: amostras) }
+        let segmentos = zip(todos, unidades).filter { $0.1 == nil }.map(\.0)
+        let marcas = eventos.filter { $0.tipo == "lap" || $0.tipo == "marker" }.map(\.inicio).sorted()
+        var automatica = false
         if !segmentos.isEmpty {
+            // 1º: segmentos que você marcou
             trechos = segmentos.map { ("segmento", $0.inicio, $0.fim) }
-        } else {
-            let marcas = eventos.filter { $0.tipo == "lap" || $0.tipo == "marker" }.map(\.inicio).sorted()
-            if !marcas.isEmpty {
-                let limites = [inicio] + marcas + [fim]
-                for i in 0..<(limites.count - 1) where limites[i + 1] > limites[i] {
-                    trechos.append(("volta", limites[i], limites[i + 1]))
-                }
+        } else if !marcas.isEmpty {
+            // 2º: voltas manuais (trechos entre as marcas)
+            let limites = [inicio] + marcas + [fim]
+            for i in 0..<(limites.count - 1) where limites[i + 1] > limites[i] {
+                trechos.append(("volta", limites[i], limites[i + 1]))
             }
+        } else {
+            // 3º: volta automática do relógio, a cada 1 km (a série por milha fica de fora)
+            trechos = zip(todos, unidades).filter { $0.1 == 1000 }.map { ("automatica", $0.0.inicio, $0.0.fim) }
+            automatica = true
         }
 
         return trechos.enumerated().map { i, t in
             VoltaPayload(
                 indice: i + 1,
                 tipo: t.0,
-                rotulo: nil,
+                rotulo: automatica ? "Km \(i + 1)" : nil,
                 metadados: nil,
                 inicio: t.1,
                 fim: t.2,
