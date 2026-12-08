@@ -10,7 +10,8 @@ struct TelaCorrida: View {
             TabView(selection: $pagina) {
                 Controles(voltar: { withAnimation { pagina = 1 } }).tag(0)
                 Principal().tag(1)
-                if !g.passos.isEmpty { ListaPassos().tag(2) }
+                Metricas().tag(2)
+                if !g.passos.isEmpty { ListaPassos().tag(3) }
             }
             .tabViewStyle(.page)
             .toolbar {
@@ -45,7 +46,11 @@ private struct Principal: View {
             } else if g.planoCompleto {
                 completo
             } else if let p = g.passoAtual {
-                guiada(p, agora: ctx.date)
+                if let t = g.transicao, t.ate > ctx.date, g.estado == .correndo {
+                    TelaTransicao(t: t)
+                } else {
+                    guiada(p, agora: ctx.date)
+                }
             }
         }
         .padding(.horizontal, 2)
@@ -58,7 +63,8 @@ private struct Principal: View {
             passo: p, pausado: g.estado == .pausado, faltaMetros: f.metros, faltaSegundos: f.segundos,
             paceAtual: g.paceAtual, situacao: g.situacao, paceEtapa: g.paceDoPasso(em: agora),
             passos: g.passos, indice: g.indice, progresso: g.progressoDoPasso(em: agora),
-            distancia: g.distancia, fc: g.fc), aod: aod)
+            distancia: g.distancia, fc: g.fc, proximo: g.passoSeguinte), aod: aod,
+            continuar: { g.proximoPasso() })
     }
 
     private var fcView: some View { IndicadorFC(fc: g.fc) }
@@ -81,6 +87,9 @@ private struct Principal: View {
         VStack(spacing: 6) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 34)).foregroundStyle(.green)
             Text("Treino completo!").font(.headline)
+            if let u = g.voltas.last?.pace {
+                Text("Última etapa \(Fmt.pace(u)) /km").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
             Text("\(Fmt.km(g.distancia)) km").font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
             Text("Deslize para a esquerda para terminar.").font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
@@ -109,6 +118,41 @@ private struct Principal: View {
         }
         .monospacedDigit()
         .lineLimit(1)
+    }
+}
+
+// MARK: - métricas (FC, pace atual, pace médio, distância)
+
+private struct Metricas: View {
+    private let g = Gravador.shared
+
+    private func linha(_ valor: String, _ unidade: String, _ nome: String, cor: Color = .white) -> some View {
+        HStack(alignment: .lastTextBaseline, spacing: 3) {
+            Text(valor).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(cor)
+            Text(unidade).font(.system(size: 12, weight: .semibold))
+            Spacer(minLength: 0)
+            Text(nome).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .lastTextBaseline, spacing: 3) {
+                    Text(g.fc.map { "\(Int($0))" } ?? "--").font(.system(size: 30, weight: .bold, design: .rounded))
+                    Text("bpm").font(.system(size: 12, weight: .semibold))
+                    Image(systemName: "heart.fill").foregroundStyle(.red)
+                }
+                .monospacedDigit()
+                linha(Fmt.pace(g.paceAtual), "/km", "PACE\nATUAL", cor: g.situacao == .semFaixa ? .white : g.situacao.cor)
+                linha(Fmt.pace(g.paceMedio(em: ctx.date)), "/km", "PACE\nMÉDIO")
+                linha(Fmt.km(g.distancia), "km", "TOTAL", cor: .green)
+            }
+            .padding(.horizontal, 2)
+        }
     }
 }
 

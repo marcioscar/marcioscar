@@ -30,7 +30,8 @@ struct Volta: Identifiable, Codable, Hashable {
 final class Gravador: NSObject {
     static let shared = Gravador()
 
-    enum Estado { case parado, preparando, correndo, pausado, terminando, terminado }
+    /// aguardando = sensores e GPS ligados, esperando você dar o início (início preciso)
+    enum Estado { case parado, aguardando, preparando, correndo, pausado, terminando, terminado }
 
     private(set) var estado: Estado = .parado
     private(set) var sessao: Sessao?
@@ -42,9 +43,18 @@ final class Gravador: NSObject {
     private(set) var fc: Double?
     /// Pace atual suavizado (seg/km)
     private(set) var paceAtual: Double?
+    /// Precisão do GPS em metros (menor é melhor), para a tela de espera
+    private(set) var precisaoGPS: Double?
+    var gpsPronto: Bool { (precisaoGPS ?? .infinity) <= 10 }
+    private var avisouGPS = false
     private(set) var resumo: Resumo?
     /// Segmentos já fechados
     private(set) var voltas: [Volta] = []
+    /// Troca de etapa recente, para a tela de transição
+    private(set) var transicao: Transicao?
+    var passoSeguinte: Passo? { passos.indices.contains(indice + 1) && !planoCompleto ? passos[indice + 1] : nil }
+    /// Pace médio da corrida inteira (seg/km)
+    func paceMedio(em data: Date = .now) -> Double? { distancia >= 50 ? decorrido(em: data) / (distancia / 1000) : nil }
     var erro: String?
 
     private var inicioPassoTempo: TimeInterval = 0
@@ -142,10 +152,11 @@ final class Gravador: NSObject {
 
     // MARK: início, pausa, fim
 
+    /// Início preciso: liga sensores e GPS e espera você dar o início (na tela ou no botão de ação).
     func comecar(_ s: Sessao?) async {
-        guard !emAndamento else { return }
+        guard !emAndamento, estado != .aguardando else { return }
         await pedirPermissoes()
-        estado = .preparando
+        if estado == .terminado { fecharResumo() }
         prepararPlano(s)
 
         let cfg = HKWorkoutConfiguration()
@@ -160,20 +171,64 @@ final class Gravador: NSObject {
             self.sessaoHK = sessaoHK
             self.builder = builder
             rota = HKWorkoutRouteBuilder(healthStore: saude, device: nil)
-
-            let inicio = Date()
-            inicioVoltaData = inicio
-            sessaoHK.startActivity(with: inicio)
-            try await builder.beginCollection(at: inicio)
+            precisaoGPS = nil
+            avisouGPS = false
+            sessaoHK.prepare() // aquece GPS e sensores, como o app Exercício
             iniciarGPS()
+            estado = .aguardando
+        } catch {
+            erro = "Não deu para começar: \(error.localizedDescription)"
+            limpar()
+            estado = .parado
+        }
+    }
+
+    /// Dá a largada: começa a contar tempo e distância.
+    func iniciar() async {
+        guard estado == .aguardando, let sessaoHK, let builder else { return }
+        estado = .preparando
+        let inicio = Date()
+        inicioVoltaData = inicio
+        sessaoHK.startActivity(with: inicio)
+        do {
+            try await builder.beginCollection(at: inicio)
             estado = .correndo
             salvarEstado()
             iniciarRelogio()
             WKInterfaceDevice.current().play(.start)
         } catch {
             erro = "Não deu para começar: \(error.localizedDescription)"
+            sessaoHK.end()
             limpar()
             estado = .parado
+        }
+    }
+
+    /// Desiste na tela de espera.
+    func cancelarEspera() {
+        guard estado == .aguardando else { return }
+        sessaoHK?.end()
+        limpar()
+        estado = .parado
+    }
+
+    /// Botão de ação: 1º toque prepara (GPS), 2º toque dá a largada.
+    func botaoDeAcao(treinoDeHoje: Bool) async {
+        switch estado {
+        case .aguardando:
+            await iniciar()
+        case .parado, .terminado:
+            await comecar(treinoDeHoje ? TreinosRelogio.shared.hoje.first : nil)
+        default:
+            break
+        }
+    }
+
+    fileprivate func receberPrecisao(_ m: Double) {
+        precisaoGPS = m
+        if estado == .aguardando, gpsPronto, !avisouGPS {
+            avisouGPS = true
+            WKInterfaceDevice.current().play(.success)
         }
     }
 
@@ -316,6 +371,7 @@ final class Gravador: NSObject {
         contaFc = 0
         inicioPassoTempo = 0
         inicioPassoDistancia = 0
+        transicao = nil
         voltas = []
         inicioVoltaTempo = 0
         inicioVoltaDistancia = 0
@@ -333,7 +389,11 @@ final class Gravador: NSObject {
 
     private func avancar(manual: Bool) {
         guard !passos.isEmpty, !planoCompleto else { return }
+        let anterior = passos[indice].rotulo
         fecharVolta() // cada etapa vira um segmento
+        transicao = Transicao(anterior: anterior, paceAnterior: voltas.last?.pace,
+                              agora: passos.indices.contains(indice + 1) ? passos[indice + 1] : nil,
+                              ate: Date().addingTimeInterval(6))
         if indice + 1 < passos.count {
             indice += 1
             inicioPassoTempo = decorrido()
@@ -559,7 +619,9 @@ extension Gravador: HKLiveWorkoutBuilderDelegate {
 
 extension Gravador: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let precisao = locations.map(\.horizontalAccuracy).filter { $0 >= 0 }.min()
         let boas = locations.filter { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 50 }
+        if let precisao { Task { @MainActor in self.receberPrecisao(precisao) } }
         guard !boas.isEmpty else { return }
         Task { @MainActor in
             guard self.estado == .correndo else { return }

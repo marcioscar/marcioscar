@@ -26,6 +26,14 @@ enum Situacao {
     }
 }
 
+/// Aviso de troca de etapa: como foi a que acabou e o que vem agora (fica uns segundos na tela).
+struct Transicao: Equatable {
+    var anterior: String
+    var paceAnterior: Double?
+    var agora: Passo?
+    var ate: Date
+}
+
 struct DadosPainel {
     var passo: Passo
     var pausado: Bool
@@ -39,16 +47,29 @@ struct DadosPainel {
     var progresso: Double
     var distancia: Double
     var fc: Double?
+    var proximo: Passo? = nil
 }
 
 /// Etapa e meta, quanto falta, faixa de pace com o marcador, pace da etapa, barra de etapas, total e FC.
 struct PainelGuiado: View {
     let d: DadosPainel
     var aod = false
+    /// Etapa sem meta (ex.: "corra até a base do morro"): botão para seguir
+    var continuar: (() -> Void)? = nil
 
     var body: some View {
+        if d.passo.etapa.papel == .recuperacao, d.faltaSegundos != nil, !d.pausado {
+            AnelDescanso(d: d, aod: aod)
+        } else {
+            principal
+        }
+    }
+
+    private var semMeta: Bool { d.faltaMetros == nil && d.faltaSegundos == nil }
+
+    private var principal: some View {
         let p = d.passo
-        VStack(alignment: .leading, spacing: 3) {
+        return VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(d.pausado ? "PAUSADO" : p.rotulo.uppercased())
                     .font(.system(size: 13, weight: .heavy))
@@ -83,6 +104,13 @@ struct PainelGuiado: View {
                 }
             }
 
+            if semMeta, let continuar, !d.pausado {
+                Button(action: continuar) {
+                    Text("Continuar").font(.system(size: 16, weight: .bold)).frame(maxWidth: .infinity)
+                }
+                .tint(p.cor)
+            }
+
             BarraPassos(passos: d.passos, indice: d.indice, progresso: d.progresso)
 
             HStack {
@@ -110,6 +138,81 @@ struct PainelGuiado: View {
         }
         .monospacedDigit()
         .lineLimit(1)
+    }
+}
+
+/// Descanso por tempo: contagem regressiva grande num anel e o que vem a seguir.
+struct AnelDescanso: View {
+    let d: DadosPainel
+    var aod = false
+
+    var body: some View {
+        let total = d.passo.etapa.tempoSeg ?? 1
+        let falta = d.faltaSegundos ?? 0
+        VStack(spacing: 4) {
+            ZStack {
+                Circle().stroke(.white.opacity(0.15), lineWidth: 8)
+                Circle()
+                    .trim(from: 0, to: CGFloat(max(min(falta / max(total, 1), 1), 0)))
+                    .stroke(d.passo.cor, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(aod ? nil : .linear(duration: 1), value: falta)
+                VStack(spacing: 0) {
+                    Text(falta >= 60 ? Fmt.tempo(falta) : "\(Int(falta.rounded(.up)))s")
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                    Text(d.passo.rotulo.uppercased())
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(d.passo.cor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    IndicadorFC(fc: d.fc).padding(.top, 2)
+                }
+                .padding(.horizontal, 14)
+            }
+            if let n = d.proximo {
+                VStack(spacing: 0) {
+                    Text("A SEGUIR").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                    Text("\(n.rotulo) · \(n.meta)")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(n.cor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+        }
+    }
+}
+
+/// Troca de etapa: o pace da que acabou e a que começa agora.
+struct TelaTransicao: View {
+    let t: Transicao
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(t.anterior.uppercased()).font(.system(size: 11, weight: .heavy)).foregroundStyle(.secondary)
+            HStack(alignment: .lastTextBaseline, spacing: 3) {
+                Text(Fmt.pace(t.paceAnterior)).font(.system(size: 36, weight: .bold, design: .rounded)).monospacedDigit()
+                Text("/km").font(.system(size: 13, weight: .semibold))
+            }
+            Spacer(minLength: 4)
+            if let a = t.agora {
+                Text("AGORA").font(.system(size: 11, weight: .heavy)).foregroundStyle(.secondary)
+                Text(a.rotulo).font(.system(size: 22, weight: .bold)).foregroundStyle(a.cor)
+                    .lineLimit(2).minimumScaleFactor(0.7)
+                HStack(spacing: 6) {
+                    Text(a.meta)
+                    if let f = a.faixa { Text("\(Fmt.pace(f.lento))–\(Fmt.pace(f.rapido))").foregroundStyle(a.cor) }
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .monospacedDigit()
+            } else {
+                Text("TREINO COMPLETO").font(.system(size: 13, weight: .heavy)).foregroundStyle(.green)
+                Text("Bom trabalho! 🙌").font(.system(size: 22, weight: .bold))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(.black)
     }
 }
 

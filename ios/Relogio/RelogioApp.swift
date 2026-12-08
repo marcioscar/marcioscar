@@ -31,7 +31,9 @@ struct Raiz: View {
 
     var body: some View {
         Group {
-            if gravador.emAndamento || gravador.estado == .terminando {
+            if gravador.estado == .aguardando {
+                TelaEspera()
+            } else if gravador.emAndamento || gravador.estado == .terminando {
                 TelaCorrida()
             } else if let r = gravador.resumo, gravador.estado == .terminado {
                 TelaResumo(resumo: r) { gravador.fecharResumo() }
