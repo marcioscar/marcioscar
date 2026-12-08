@@ -1,4 +1,5 @@
 import SwiftUI
+import WatchKit
 
 /// Durante a corrida: controles à esquerda, tela principal no meio, lista de etapas à direita.
 struct TelaCorrida: View {
@@ -181,23 +182,29 @@ private struct Controles: View {
     @State private var confirmar = false
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                botao(g.estado == .pausado ? "Retomar" : "Pausar",
-                      icone: g.estado == .pausado ? "play.fill" : "pause.fill", cor: .yellow) {
-                    if g.estado == .pausado { g.retomar() } else { g.pausar() }
-                    voltar()
+        // Como no Exercício da Apple: grade 2×2, botão com fundo da cor e o nome embaixo.
+        Grid(horizontalSpacing: 8, verticalSpacing: 10) {
+            GridRow {
+                botao("Bloquear", icone: "drop.fill", cor: .cyan) {
+                    WKInterfaceDevice.current().enableWaterLock()
                 }
-                botao("Terminar", icone: "xmark", cor: .red) { confirmar = true }
+                if !g.passos.isEmpty && !g.planoCompleto {
+                    botao("Próxima", icone: "forward.end.fill", cor: .green) {
+                        g.proximoPasso()
+                        voltar()
+                    }
+                } else {
+                    botao("Volta", icone: "flag.fill", cor: .green) {
+                        g.marcarVolta()
+                        voltar()
+                    }
+                }
             }
-            if !g.passos.isEmpty && !g.planoCompleto {
-                botao("Próxima etapa", icone: "forward.end.fill", cor: .green) {
-                    g.proximoPasso()
-                    voltar()
-                }
-            } else {
-                botao("Volta", icone: "flag.fill", cor: .green) {
-                    g.marcarVolta()
+            GridRow {
+                botao("Terminar", icone: "xmark", cor: .red) { confirmar = true }
+                botao(g.estado == .pausado ? "Retomar" : "Pausar",
+                      icone: g.estado == .pausado ? "arrow.clockwise" : "pause.fill", cor: .yellow) {
+                    if g.estado == .pausado { g.retomar() } else { g.pausar() }
                     voltar()
                 }
             }
@@ -212,14 +219,20 @@ private struct Controles: View {
 
     private func botao(_ titulo: String, icone: String, cor: Color, acao: @escaping () -> Void) -> some View {
         Button(action: acao) {
-            VStack(spacing: 4) {
-                Image(systemName: icone).font(.system(size: 20, weight: .bold))
-                Text(titulo).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            VStack(spacing: 5) {
+                Image(systemName: icone)
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(cor)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(cor.opacity(0.22)))
+                Text(titulo)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }
-            .frame(maxWidth: .infinity, minHeight: 60)
+            .contentShape(Rectangle())
         }
-        .tint(cor)
-        .foregroundStyle(cor)
+        .buttonStyle(.plain)
     }
 }
 
