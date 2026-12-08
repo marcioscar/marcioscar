@@ -794,6 +794,7 @@ private struct ConteudoResultado: View {
         if r.serie.count > 10 { BlocoGraficos(serie: r.serie) }
         BlocoZonas(zonas: r.zonas)
         if r.splits.count >= 2 || r.voltas.count > 1 { BlocoSplits(splits: r.splits, voltas: r.voltas, serie: r.serie) }
+        if r.splits.count >= 2 { BlocoTabelaKm(splits: r.splits, serie: r.serie) }
         if r.voltas.count > 1 { BlocoVoltas(voltas: r.voltas) }
         BlocoMetricas(m: r.metricas)
         // a análise por IA fica por último: primeiro os números, depois a leitura deles
@@ -1879,6 +1880,83 @@ private struct BlocoSplits: View {
             HStack(spacing: 10) {
                 Metrica(titulo: "1ª metade", valor: "\(formatarPace(p1)) /km")
                 Metrica(titulo: "2ª metade", valor: "\(formatarPace(p2)) /km")
+            }
+        }
+    }
+}
+
+/// Km a km, como a tabela do app Fitness: tempo, pace, subida acumulada e contato com o solo.
+private struct BlocoTabelaKm: View {
+    let splits: [SplitKm]
+    let serie: [PontoSerie]
+
+    private static let marrom = Color(red: 0.64, green: 0.50, blue: 0.38)
+
+    /// Subida acumulada (m) em cada km, somando só as subidas da altitude da rota.
+    /// Ignora oscilações abaixo de 1 m para o ruído do GPS não inflar o total.
+    private var subidas: [Int: Double] {
+        let pts = serie.filter { $0.alt != nil }
+        guard pts.count >= 2 else { return [:] }
+        var limites: [Double] = [0]
+        for s in splits { limites.append((limites.last ?? 0) + s.distanciaM / 1000) }
+        var r: [Int: Double] = [:]
+        var ref = pts[0].alt ?? 0
+        for p in pts.dropFirst() {
+            guard let alt = p.alt else { continue }
+            let i = limites.lastIndex { $0 <= p.km } ?? 0
+            let km = splits.indices.contains(i) ? splits[i].km : (splits.last?.km ?? 1)
+            if alt - ref >= 1 { r[km, default: 0] += alt - ref; ref = alt }
+            else if alt < ref { ref = alt }
+        }
+        return r
+    }
+
+    var body: some View {
+        let sub = subidas
+        let temContato = splits.contains { $0.contatoMs != nil }
+        Secao(titulo: "Km a km", icone: "list.number", tom: Tema.azul) {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Text("KM").frame(width: 24, alignment: .leading)
+                    Text("TEMPO").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("PACE").frame(maxWidth: .infinity, alignment: .leading)
+                    if !sub.isEmpty { Text("SUBIDA").frame(width: 58, alignment: .trailing) }
+                    if temContato { Text("CONTATO").frame(width: 66, alignment: .trailing) }
+                }
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Tema.textoSuave)
+                .padding(.bottom, 6)
+                ForEach(Array(splits.enumerated()), id: \.element.id) { i, s in
+                    if i > 0 { Divider() }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("\(s.km)").font(.title3).foregroundStyle(Tema.textoSuave).frame(width: 24, alignment: .leading)
+                        Text(formatarDuracao(s.tempoSeg)).font(.title3.weight(.semibold)).foregroundStyle(Self.marrom)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(alignment: .firstTextBaseline, spacing: 2) {
+                            Text(formatarPace(s.paceSegKm)).font(.title3.weight(.semibold)).foregroundStyle(Tema.azul)
+                            Text("/km").font(.caption).foregroundStyle(Tema.textoSuave)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if !sub.isEmpty {
+                            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                                Text("\(Int((sub[s.km] ?? 0).rounded()))").font(.title3.weight(.semibold)).foregroundStyle(Tema.aqua)
+                                Text("m").font(.caption).foregroundStyle(Tema.textoSuave)
+                            }
+                            .frame(width: 58, alignment: .trailing)
+                        }
+                        if temContato {
+                            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                                Text(s.contatoMs.map { "\(Int($0.rounded()))" } ?? "—").font(.title3.weight(.semibold)).foregroundStyle(Tema.roxo)
+                                Text("ms").font(.caption).foregroundStyle(Tema.textoSuave)
+                            }
+                            .frame(width: 66, alignment: .trailing)
+                        }
+                    }
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.vertical, 10)
+                }
             }
         }
     }

@@ -197,7 +197,7 @@ enum ConstrutorResultado {
             ),
             polyline: p.polyline,
             serie: serie(polyline: p.polyline, rota: p.rota, distanciaM: distancia),
-            splits: (p.splits ?? []).map { SplitKm(km: $0.km, distanciaM: $0.distanciaM, tempoSeg: $0.tempoSeg, fcMedia: $0.fcMedia) },
+            splits: (p.splits ?? []).map { SplitKm(km: $0.km, distanciaM: $0.distanciaM, tempoSeg: $0.tempoSeg, fcMedia: $0.fcMedia, contatoMs: $0.contatoMs) },
             voltas: voltas.count > 1 ? voltas.map {
                 VoltaResultado(rotulo: $0.rotulo ?? "Etapa \($0.indice)", distanciaM: $0.distanciaM, tempoSeg: $0.tempoSeg,
                                fcMedia: $0.fcMedia, potenciaW: $0.potenciaW, cadencia: $0.cadencia,

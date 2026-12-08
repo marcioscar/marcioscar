@@ -217,7 +217,8 @@ final class SaudeSync {
             let amostrasFC = amostrasFCRota
             eventos = ev
             if !amostrasDist.isEmpty {
-                splits = DetalhesTreino.splits(amostras: amostrasDist, fc: amostrasFC, pausas: pausas)
+                let contato = await amostrasDeContato(w)
+                splits = DetalhesTreino.splits(amostras: amostrasDist, fc: amostrasFC, contato: contato, pausas: pausas)
                 // etapas gravadas pelo relógio (treino estruturado) têm prioridade; senão, segmentos/voltas dos eventos
                 var vs = DetalhesTreino.voltasDeAtividades(w, amostras: amostrasDist, fc: amostrasFC)
                 if vs.isEmpty {
@@ -281,6 +282,13 @@ final class SaudeSync {
         let bpm = HKUnit.count().unitDivided(by: .minute())
         return await amostras(.heartRate, w).map {
             AmostraFC(data: $0.startDate, bpm: $0.quantity.doubleValue(for: bpm))
+        }
+    }
+
+    /// Tempo de contato com o solo (ms), reaproveitando a estrutura de amostra com horário.
+    private func amostrasDeContato(_ w: HKWorkout) async -> [AmostraFC] {
+        await amostras(.runningGroundContactTime, w).map {
+            AmostraFC(data: $0.startDate, bpm: $0.quantity.doubleValue(for: .secondUnit(with: .milli)))
         }
     }
 

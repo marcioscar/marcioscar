@@ -9,6 +9,8 @@ struct SplitPayload: Codable {
     var distanciaM: Double
     var tempoSeg: Double
     var fcMedia: Double?
+    /// Tempo médio de contato com o solo no km (ms)
+    var contatoMs: Double? = nil
 }
 
 struct VoltaPayload: Codable {
@@ -116,7 +118,7 @@ enum DetalhesTreino {
     }
 
     /// Um split por km completo (e o trecho final), com o horário de cada marco de 1.000 m.
-    static func splits(amostras: [AmostraDistancia], fc: [AmostraFC], pausas: [DateInterval]) -> [SplitPayload] {
+    static func splits(amostras: [AmostraDistancia], fc: [AmostraFC], contato: [AmostraFC] = [], pausas: [DateInterval]) -> [SplitPayload] {
         let ordenadas = amostras.sorted { $0.inicio < $1.inicio }
         guard let primeira = ordenadas.first, let ultima = ordenadas.last else { return [] }
 
@@ -146,7 +148,8 @@ enum DetalhesTreino {
                 km: i + 1,
                 distanciaM: m,
                 tempoSeg: segundosEmMovimento(de: a, ate: b, pausas: pausas),
-                fcMedia: fcMedia(entre: a, e: b, fc: fc)
+                fcMedia: fcMedia(entre: a, e: b, fc: fc),
+                contatoMs: fcMedia(entre: a, e: b, fc: contato) // mesma média por horário
             ))
         }
         return r

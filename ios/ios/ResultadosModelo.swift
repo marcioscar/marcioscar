@@ -63,6 +63,7 @@ struct SplitKm: Codable, Identifiable {
     var distanciaM: Double
     var tempoSeg: Double
     var fcMedia: Double?
+    var contatoMs: Double? = nil
     var id: Int { km }
     var paceSegKm: Double? { distanciaM >= 150 ? tempoSeg / (distanciaM / 1000) : nil }
 }
