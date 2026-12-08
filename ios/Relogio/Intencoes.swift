@@ -31,7 +31,7 @@ struct ComecarCorrida: StartWorkoutIntent {
 
     func perform() async throws -> some IntentResult {
         await Gravador.shared.botaoDeAcao(treinoDeHoje: workoutStyle == .treinoDeHoje)
-        return .result()
+        return .result(actionButtonIntent: ApertoDeAcao())
     }
 }
 
@@ -54,5 +54,19 @@ struct RetomarCorrida: ResumeWorkoutIntent {
     func perform() async throws -> some IntentResult {
         Gravador.shared.retomar()
         return .result()
+    }
+}
+
+/// Os apertos seguintes do botão de ação, com o treino já aberto: iniciar (na espera),
+/// próximo passo (treino guiado) ou volta (corrida livre). O sistema só chama isso
+/// porque `ComecarCorrida` devolve este intent como o "próximo" do botão.
+struct ApertoDeAcao: AppIntent {
+    static let title: LocalizedStringResource = "Próximo passo"
+    static let isDiscoverable = false
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await Gravador.shared.botaoDeAcao(treinoDeHoje: true)
+        return .result(actionButtonIntent: ApertoDeAcao())
     }
 }

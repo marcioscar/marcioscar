@@ -155,6 +155,19 @@ final class Gravador: NSObject {
          HKQuantityType(.stepCount), HKObjectType.workoutType()]
     }
 
+    /// Mensagem quando falta a permissão de gravar treinos no Saúde (o relógio não pergunta de novo).
+    static let avisoPermissao = "Sem permissão para gravar no Saúde. No relógio: Ajustes › Saúde › Apps › Treino, e ative tudo. Ou no iPhone: Ajustes › Saúde › Acesso a Dados e Dispositivos › Treino."
+
+    /// true quando o Saúde recusou gravar treinos; já avisa na tela.
+    private var semPermissaoSaude: Bool {
+        guard saude.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized else {
+            erro = Self.avisoPermissao
+            WKInterfaceDevice.current().play(.failure)
+            return true
+        }
+        return false
+    }
+
     func pedirPermissoes() async {
         guard HKHealthStore.isHealthDataAvailable() else { return }
         let gravar: Set<HKSampleType> = [HKObjectType.workoutType(), HKSeriesType.workoutRoute()]
@@ -169,6 +182,8 @@ final class Gravador: NSObject {
         guard !emAndamento, estado != .aguardando else { return }
         await pedirPermissoes()
         if estado == .terminado { fecharResumo() }
+        // sem permissão de gravar treinos o relógio recusa começar ("Not authorized")
+        guard semPermissaoSaude == false else { return }
         prepararPlano(s)
 
         let cfg = HKWorkoutConfiguration()
@@ -233,12 +248,12 @@ final class Gravador: NSObject {
         case .aguardando:
             await iniciar()
         case .parado, .terminado:
+            // Como no Exercício da Apple: o 1º aperto abre o início preciso (espera o GPS), o 2º começa.
             await comecar(treinoDeHoje ? TreinosRelogio.shared.hoje.first : nil)
-            await iniciar()
         case .correndo:
             if passos.isEmpty || planoCompleto {
                 marcarVolta()
-            } else if let p = passoAtual, p.etapa.distanciaM == nil, p.etapa.tempoSeg == nil {
+            } else {
                 proximoPasso()
             }
         default:

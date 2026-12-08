@@ -248,17 +248,17 @@ struct FaixaPace: View {
                 let x = { (p: Double) -> CGFloat in CGFloat((maisLento - p) / (maisLento - maisRapido)) * w }
                 let meio = geo.size.height / 2
                 ZStack {
-                    Capsule().fill(.white.opacity(0.18)).frame(width: w, height: 8).position(x: w / 2, y: meio)
+                    Capsule().fill(.white.opacity(0.18)).frame(width: w, height: 16).position(x: w / 2, y: meio)
                     Capsule().fill(Situacao.noRitmo.cor.opacity(aod ? 0.45 : 0.9))
-                        .frame(width: x(rapido) - x(lento), height: 8)
+                        .frame(width: x(rapido) - x(lento), height: 16)
                         .position(x: (x(rapido) + x(lento)) / 2, y: meio)
                     if let pace {
                         Text(Fmt.pace(pace))
-                            .font(.system(size: 11, weight: .heavy, design: .rounded))
+                            .font(.system(size: 13, weight: .heavy, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.black)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
                             .background(Capsule().fill(situacao.cor))
                             .overlay(Capsule().stroke(.black, lineWidth: 1.5))
                             .position(x: min(max(x(pace), 18), w - 18), y: meio)
@@ -266,7 +266,7 @@ struct FaixaPace: View {
                     }
                 }
             }
-            .frame(height: 18)
+            .frame(height: 24)
             GeometryReader { geo in
                 let w = geo.size.width
                 let margem = max(lento - rapido, 15)

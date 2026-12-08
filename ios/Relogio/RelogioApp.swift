@@ -17,6 +17,13 @@ final class Delegado: NSObject, WKApplicationDelegate {
         TreinosRelogio.shared.ativar()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-demo") { Gravador.shared.demo() }
+        // simula o botão de ação (para testar no simulador)
+        if ProcessInfo.processInfo.arguments.contains("-acao") {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                await Gravador.shared.botaoDeAcao(treinoDeHoje: true)
+            }
+        }
         #endif
     }
 

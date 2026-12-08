@@ -7,6 +7,15 @@ struct TelaInicio: View {
     var body: some View {
         NavigationStack {
             List {
+                // erro no topo e em destaque (antes ficava escondido no fim da lista)
+                if let erro = Gravador.shared.erro {
+                    Section {
+                        Label(erro, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                        Button("OK") { Gravador.shared.erro = nil }
+                    }
+                }
                 if !treinos.hoje.isEmpty {
                     Section("Hoje") {
                         ForEach(treinos.hoje) { s in
@@ -47,9 +56,6 @@ struct TelaInicio: View {
                     if let d = treinos.atualizadoEm {
                         Text("Recebido \(d.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))")
                     }
-                }
-                if let erro = Gravador.shared.erro {
-                    Text(erro).font(.footnote).foregroundStyle(.red).listRowBackground(Color.clear)
                 }
             }
             .navigationTitle("Treino")
