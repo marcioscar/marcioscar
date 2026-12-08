@@ -217,7 +217,7 @@ enum DetalhesTreino {
     }
 
     /// Voltas: segmentos marcados por você (com início e fim) ou, se houver só marcas de volta, os trechos entre elas.
-    static func voltas(eventos: [EventoPayload], inicio: Date, fim: Date, amostras: [AmostraDistancia], fc: [AmostraFC], pausas: [DateInterval]) -> [VoltaPayload] {
+    static func voltas(eventos: [EventoPayload], inicio: Date, fim: Date, amostras: [AmostraDistancia], fc: [AmostraFC], contato: [AmostraFC] = [], pausas: [DateInterval]) -> [VoltaPayload] {
         var trechos: [(String, Date, Date)] = []
 
         let todos = eventos.filter { $0.tipo == "segment" && $0.fim > $0.inicio }.sorted { $0.inicio < $1.inicio }
@@ -251,7 +251,8 @@ enum DetalhesTreino {
                 distanciaM: metros(entre: t.1, e: t.2, amostras: amostras),
                 tempoSeg: segundosEmMovimento(de: t.1, ate: t.2, pausas: pausas),
                 fcMedia: fcMedia(entre: t.1, e: t.2, fc: fc),
-                potenciaW: nil, cadencia: nil, passadaM: nil, oscilacaoCm: nil, contatoMs: nil
+                potenciaW: nil, cadencia: nil, passadaM: nil, oscilacaoCm: nil,
+                contatoMs: fcMedia(entre: t.1, e: t.2, fc: contato)
             )
         }
     }

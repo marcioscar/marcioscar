@@ -222,7 +222,7 @@ final class SaudeSync {
                 // etapas gravadas pelo relógio (treino estruturado) têm prioridade; senão, segmentos/voltas dos eventos
                 var vs = DetalhesTreino.voltasDeAtividades(w, amostras: amostrasDist, fc: amostrasFC)
                 if vs.isEmpty {
-                    vs = DetalhesTreino.voltas(eventos: ev, inicio: w.startDate, fim: w.endDate, amostras: amostrasDist, fc: amostrasFC, pausas: pausas)
+                    vs = DetalhesTreino.voltas(eventos: ev, inicio: w.startDate, fim: w.endDate, amostras: amostrasDist, fc: amostrasFC, contato: contato, pausas: pausas)
                 }
                 voltas = vs.isEmpty ? nil : vs
             }

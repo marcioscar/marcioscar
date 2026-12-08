@@ -795,7 +795,7 @@ private struct ConteudoResultado: View {
         BlocoZonas(zonas: r.zonas)
         if r.splits.count >= 2 || r.voltas.count > 1 { BlocoSplits(splits: r.splits, voltas: r.voltas, serie: r.serie) }
         if r.splits.count >= 2 { BlocoTabelaKm(splits: r.splits, serie: r.serie) }
-        if r.voltas.count > 1 { BlocoVoltas(voltas: r.voltas) }
+        if r.voltas.count > 1 { BlocoVoltas(voltas: r.voltas, serie: r.serie) }
         BlocoMetricas(m: r.metricas)
         // a análise por IA fica por último: primeiro os números, depois a leitura deles
         if let a = r.analise {
@@ -1885,39 +1885,63 @@ private struct BlocoSplits: View {
     }
 }
 
-/// Km a km, como a tabela do app Fitness: tempo, pace, subida acumulada e contato com o solo.
-private struct BlocoTabelaKm: View {
-    let splits: [SplitKm]
+/// Uma linha das tabelas km a km e de etapas.
+private struct LinhaTrecho: Identifiable {
+    var id: Int
+    var numero: Int
+    /// nome da etapa (nil no km a km)
+    var nome: String?
+    var distanciaM: Double
+    var tempoSeg: Double
+    var contatoMs: Double?
+    var pace: Double? { distanciaM >= 150 ? tempoSeg / (distanciaM / 1000) : nil }
+}
+
+/// Tabela no estilo do app Fitness: tempo, pace, subida acumulada e contato com o solo em cada trecho.
+private struct TabelaTrechos: View {
+    let titulo: String
+    let icone: String
+    let tom: Color
+    let linhas: [LinhaTrecho]
     let serie: [PontoSerie]
+    /// mostra a distância de cada trecho (etapas têm tamanhos diferentes; no km a km é sempre 1 km)
+    var comDistancia = false
 
     private static let marrom = Color(red: 0.64, green: 0.50, blue: 0.38)
 
-    /// Subida acumulada (m) em cada km, somando só as subidas da altitude da rota.
+    /// Subida acumulada (m) em cada trecho, somando só as subidas da altitude da rota.
     /// Ignora oscilações abaixo de 1 m para o ruído do GPS não inflar o total.
     private var subidas: [Int: Double] {
         let pts = serie.filter { $0.alt != nil }
-        guard pts.count >= 2 else { return [:] }
+        guard pts.count >= 2, !linhas.isEmpty else { return [:] }
         var limites: [Double] = [0]
-        for s in splits { limites.append((limites.last ?? 0) + s.distanciaM / 1000) }
+        for l in linhas { limites.append((limites.last ?? 0) + l.distanciaM / 1000) }
         var r: [Int: Double] = [:]
         var ref = pts[0].alt ?? 0
         for p in pts.dropFirst() {
             guard let alt = p.alt else { continue }
-            let i = limites.lastIndex { $0 <= p.km } ?? 0
-            let km = splits.indices.contains(i) ? splits[i].km : (splits.last?.km ?? 1)
-            if alt - ref >= 1 { r[km, default: 0] += alt - ref; ref = alt }
+            let i = min(limites.lastIndex { $0 <= p.km } ?? 0, linhas.count - 1)
+            let id = linhas[i].id
+            if alt - ref >= 1 { r[id, default: 0] += alt - ref; ref = alt }
             else if alt < ref { ref = alt }
         }
         return r
     }
 
+    private func valor(_ texto: String, _ unidade: String, _ cor: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(texto).font(.title3.weight(.semibold)).foregroundStyle(cor)
+            Text(unidade).font(.caption).foregroundStyle(Tema.textoSuave)
+        }
+    }
+
     var body: some View {
         let sub = subidas
-        let temContato = splits.contains { $0.contatoMs != nil }
-        Secao(titulo: "Km a km", icone: "list.number", tom: Tema.azul) {
+        let temContato = linhas.contains { $0.contatoMs != nil }
+        Secao(titulo: titulo, icone: icone, tom: tom) {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
-                    Text("KM").frame(width: 24, alignment: .leading)
+                    Text(comDistancia ? "#" : "KM").frame(width: 24, alignment: .leading)
                     Text("TEMPO").frame(maxWidth: .infinity, alignment: .leading)
                     Text("PACE").frame(maxWidth: .infinity, alignment: .leading)
                     if !sub.isEmpty { Text("SUBIDA").frame(width: 58, alignment: .trailing) }
@@ -1926,33 +1950,34 @@ private struct BlocoTabelaKm: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(Tema.textoSuave)
                 .padding(.bottom, 6)
-                ForEach(Array(splits.enumerated()), id: \.element.id) { i, s in
+                ForEach(Array(linhas.enumerated()), id: \.element.id) { i, l in
                     if i > 0 { Divider() }
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("\(s.km)").font(.title3).foregroundStyle(Tema.textoSuave).frame(width: 24, alignment: .leading)
-                        Text(formatarDuracao(s.tempoSeg)).font(.title3.weight(.semibold)).foregroundStyle(Self.marrom)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        HStack(alignment: .firstTextBaseline, spacing: 2) {
-                            Text(formatarPace(s.paceSegKm)).font(.title3.weight(.semibold)).foregroundStyle(Tema.azul)
-                            Text("/km").font(.caption).foregroundStyle(Tema.textoSuave)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        if !sub.isEmpty {
-                            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                                Text("\(Int((sub[s.km] ?? 0).rounded()))").font(.title3.weight(.semibold)).foregroundStyle(Tema.aqua)
-                                Text("m").font(.caption).foregroundStyle(Tema.textoSuave)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if l.nome != nil || comDistancia {
+                            HStack(spacing: 6) {
+                                if let n = l.nome { Text(n).fontWeight(.semibold).foregroundStyle(Tema.texto) }
+                                if comDistancia {
+                                    Text(l.distanciaM >= 1000 ? String(format: "%.2f km", l.distanciaM / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(l.distanciaM.rounded())) m")
+                                        .foregroundStyle(Tema.textoSuave)
+                                }
                             }
-                            .frame(width: 58, alignment: .trailing)
+                            .font(.caption)
+                            .padding(.leading, 32)
                         }
-                        if temContato {
-                            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                                Text(s.contatoMs.map { "\(Int($0.rounded()))" } ?? "—").font(.title3.weight(.semibold)).foregroundStyle(Tema.roxo)
-                                Text("ms").font(.caption).foregroundStyle(Tema.textoSuave)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("\(l.numero)").font(.title3).foregroundStyle(Tema.textoSuave).frame(width: 24, alignment: .leading)
+                            Text(formatarDuracao(l.tempoSeg)).font(.title3.weight(.semibold)).foregroundStyle(Self.marrom)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            valor(formatarPace(l.pace), "/km", Tema.azul).frame(maxWidth: .infinity, alignment: .leading)
+                            if !sub.isEmpty {
+                                valor("\(Int((sub[l.id] ?? 0).rounded()))", "m", Tema.aqua).frame(width: 58, alignment: .trailing)
                             }
-                            .frame(width: 66, alignment: .trailing)
+                            if temContato {
+                                valor(l.contatoMs.map { "\(Int($0.rounded()))" } ?? "—", "ms", Tema.roxo).frame(width: 66, alignment: .trailing)
+                            }
                         }
+                        .monospacedDigit()
                     }
-                    .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .padding(.vertical, 10)
@@ -1962,24 +1987,31 @@ private struct BlocoTabelaKm: View {
     }
 }
 
-private struct BlocoVoltas: View {
-    let voltas: [VoltaResultado]
+/// Km a km, como a tabela do app Fitness.
+private struct BlocoTabelaKm: View {
+    let splits: [SplitKm]
+    let serie: [PontoSerie]
 
     var body: some View {
-        Secao(titulo: "Etapas", icone: "list.number", tom: Tema.roxo) {
-            ForEach(voltas) { v in
-                HStack {
-                    Text(v.rotulo).font(.subheadline.weight(.medium)).foregroundStyle(Tema.texto)
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text(v.distanciaM >= 1000 ? String(format: "%.2f km", v.distanciaM / 1000).replacingOccurrences(of: ".", with: ",") : "\(Int(v.distanciaM)) m")
-                            .font(.subheadline.weight(.semibold))
-                        Text("\(formatarDuracao(v.tempoSeg)) · \(v.distanciaM >= 150 ? formatarPace(v.tempoSeg / (v.distanciaM / 1000)) + " /km" : "—")\(v.fcMedia.map { " · \(Int($0.rounded())) bpm" } ?? "")")
-                            .font(.caption2).foregroundStyle(Tema.textoSuave).monospacedDigit()
-                    }
-                }
-            }
-        }
+        TabelaTrechos(titulo: "Km a km", icone: "list.number", tom: Tema.azul,
+                      linhas: splits.map { LinhaTrecho(id: $0.km, numero: $0.km, distanciaM: $0.distanciaM,
+                                                       tempoSeg: $0.tempoSeg, contatoMs: $0.contatoMs) },
+                      serie: serie)
+    }
+}
+
+/// Etapas (do treino estruturado, segmentos marcados ou volta automática) no mesmo formato.
+private struct BlocoVoltas: View {
+    let voltas: [VoltaResultado]
+    let serie: [PontoSerie]
+
+    var body: some View {
+        TabelaTrechos(titulo: "Etapas", icone: "flag.fill", tom: Tema.roxo,
+                      linhas: voltas.enumerated().map { i, v in
+                          LinhaTrecho(id: i + 1, numero: i + 1, nome: v.rotulo, distanciaM: v.distanciaM,
+                                      tempoSeg: v.tempoSeg, contatoMs: v.contatoMs)
+                      },
+                      serie: serie, comDistancia: true)
     }
 }
 
