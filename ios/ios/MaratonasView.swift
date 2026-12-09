@@ -11,6 +11,7 @@ struct MaratonasView: View {
     @State private var selecionada: String?
     @State private var detalhe: Maratona?
     @State private var mapaCheio = false
+    @State private var passaporte: Maratona?
     @Environment(\.scenePhase) private var fase
     var ajustes: () -> Void
 
@@ -35,7 +36,7 @@ struct MaratonasView: View {
                             .id("mapa")
                         Passaporte(store: store) { m in
                             selecionada = m.id
-                            withAnimation { rolagem.scrollTo("mapa", anchor: .top) }
+                            passaporte = m
                         }
                         BlocoMeta(p: p, melhor: melhor)
                         GraficoTempos(store: store, abrir: { detalhe = $0 })
@@ -60,13 +61,29 @@ struct MaratonasView: View {
         .refreshable { await store.carregar() }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $detalhe) { MaratonaDetalheView(m: $0, store: store) }
+        .fullScreenCover(item: $passaporte) { m in
+            PassaporteAberto(m: m, store: store) {
+                passaporte = nil
+                detalhe = m
+            }
+        }
         .fullScreenCover(isPresented: $mapaCheio) {
             MapaCheio(store: store, selecionada: $selecionada) { m in
                 mapaCheio = false
                 detalhe = m
             }
         }
-        .task { await store.carregar() }
+        .task {
+            await store.carregar()
+            #if DEBUG
+            // teste no simulador: abre direto o passaporte (-passaporte [página])
+            let args = CommandLine.arguments
+            if let i = args.firstIndex(of: "-passaporte"), passaporte == nil {
+                passaporte = store.melhor
+                if i + 1 < args.count, let n = Int(args[i + 1]) { UserDefaults.standard.set(n, forKey: "passaportePagina") }
+            }
+            #endif
+        }
         .onChange(of: fase) { _, nova in
             if nova == .active { Task { await store.carregar() } }
         }

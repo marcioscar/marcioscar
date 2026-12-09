@@ -32,7 +32,7 @@ struct Passaporte: View {
             }
             .background(Ilustrado.papel, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ilustrado.tinta.opacity(0.18), lineWidth: 1))
-            Text("Arraste para o lado e toque num selo para ver a prova no mapa.").font(.caption).foregroundStyle(Tema.textoSuave)
+            Text("Arraste para o lado e toque num selo para abrir o passaporte da prova.").font(.caption).foregroundStyle(Tema.textoSuave)
         }
     }
 }

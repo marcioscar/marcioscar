@@ -9,7 +9,11 @@ struct ContentView: View {
     @State private var saude = SaudeSync()
     @State private var detalhe: Sessao?
     @State private var mostrarAjustes = false
+    #if DEBUG
+    @State private var aba: Aba = CommandLine.arguments.contains("-passaporte") ? .maratonas : .resultados
+    #else
     @State private var aba: Aba = .resultados
+    #endif
     @Environment(\.scenePhase) private var fase
 
     enum Aba { case resultados, maratonas, vponto, hoje, semana }
@@ -55,7 +59,7 @@ struct ContentView: View {
             AjustesView(aoSalvar: { await store.carregar() }, aoLimpar: { await store.limparRelogio() }, saude: saude)
         }
         .task {
-            if !Servidor.configurado { mostrarAjustes = true }
+            if !Servidor.configurado, !CommandLine.arguments.contains("-passaporte") { mostrarAjustes = true }
             saude.sincronizarAoAbrir()
             Task { await FotosStore.comum.carregar() }
             await store.carregar()
