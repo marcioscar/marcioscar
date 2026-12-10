@@ -80,6 +80,9 @@ final class Gravador: NSObject {
     private var sessaoHK: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
     private var rota: HKWorkoutRouteBuilder?
+    /// pontos de GPS gravados na rota (0 no fim = corrida sem mapa)
+    private var pontosRota = 0
+    private var erroRota: String?
     private let gps = CLLocationManager()
     private let altimetro = CMAltimeter()
     private var altitudeRef: Double?
@@ -184,6 +187,12 @@ final class Gravador: NSObject {
         if estado == .terminado { fecharResumo() }
         // sem permissão de gravar treinos o relógio recusa começar ("Not authorized")
         guard semPermissaoSaude == false else { return }
+        // sem estas duas o treino é salvo, mas sem mapa (e o Strava não tem o que puxar)
+        if saude.authorizationStatus(for: HKSeriesType.workoutRoute()) != .sharingAuthorized {
+            erro = "Sem permissão para gravar o mapa no Saúde: Ajustes › Saúde › Apps › Treino › ative Rotas de Exercícios."
+        } else if gps.authorizationStatus == .denied || gps.authorizationStatus == .restricted {
+            erro = "Sem acesso à localização: o mapa não será gravado. Ajustes › Privacidade › Localização › Treino."
+        }
         prepararPlano(s)
 
         let cfg = HKWorkoutConfiguration()
@@ -198,6 +207,8 @@ final class Gravador: NSObject {
             self.sessaoHK = sessaoHK
             self.builder = builder
             rota = HKWorkoutRouteBuilder(healthStore: saude, device: nil)
+            pontosRota = 0
+            erroRota = nil
             precisaoGPS = nil
             avisouGPS = false
             sessaoHK.prepare() // aquece GPS e sensores, como o app Exercício
@@ -336,7 +347,23 @@ final class Gravador: NSObject {
                 if !eventos.isEmpty { try? await builder.addWorkoutEvents(eventos) }
                 if let treino = try await builder.finishWorkout() {
                     salvo = true
-                    if let rota { _ = try? await rota.finishRoute(with: treino, metadata: nil) }
+                    if let rota {
+                        #if DEBUG
+                        print("TESTE-ROTA pontos=\(pontosRota) erro=\(erroRota ?? "-")")
+                        #endif
+                        if pontosRota == 0 {
+                            erro = "Corrida salva sem mapa: o GPS não mandou nenhum ponto\(erroRota.map { " (\($0))" } ?? ""). Confira em Ajustes › Privacidade › Localização › Treino."
+                        } else {
+                            do {
+                                _ = try await rota.finishRoute(with: treino, metadata: nil)
+                                #if DEBUG
+                                print("TESTE-ROTA mapa salvo")
+                                #endif
+                            } catch {
+                                self.erro = "Corrida salva, mas o mapa não: \(error.localizedDescription)"
+                            }
+                        }
+                    }
                 }
             } else {
                 builder.discardWorkout()
@@ -538,6 +565,8 @@ final class Gravador: NSObject {
         gps.activityType = .fitness
         gps.desiredAccuracy = kCLLocationAccuracyBest
         gps.distanceFilter = kCLDistanceFilterNone
+        // com a tela apagada (pulso abaixado) o GPS continua mandando pontos para o mapa
+        gps.allowsBackgroundLocationUpdates = true
         gps.startUpdatingLocation()
     }
 
@@ -641,15 +670,15 @@ final class Gravador: NSObject {
 
     #if DEBUG
     /// Tela de corrida com dados de mentira, para ver o visual no simulador (`-demo`).
-    func demo() {
+    func demo(livre: Bool = false) {
         let tiros = Sessao(id: "demo", data: "2026-12-02", titulo: "6 × 800 m", tipo: .tiros, aquecimento:
                             Etapa(papel: .aquecimento, distanciaM: 2000, zona: .z2),
                            blocos: [Bloco(repeticoes: 6, etapas: [
                                Etapa(papel: .trabalho, distanciaM: 800, zona: .z5),
                                Etapa(papel: .recuperacao, tempoSeg: 120, zona: .z1)])],
                            desaquecimento: Etapa(papel: .desaquecimento, distanciaM: 1500, zona: .z2))
-        prepararPlano(tiros)
-        indice = 3
+        prepararPlano(livre ? nil : tiros)
+        indice = livre ? 0 : 3
         tempoDemo = 1418
         inicioPassoTempo = 1328
         distancia = 4220
@@ -722,7 +751,12 @@ extension Gravador: CLLocationManagerDelegate {
         guard !boas.isEmpty else { return }
         Task { @MainActor in
             guard self.estado == .correndo else { return }
-            self.rota?.insertRouteData(boas) { _, _ in }
+            guard let rota = self.rota else { return }
+            rota.insertRouteData(boas) { ok, erro in
+                Task { @MainActor in
+                    if ok { self.pontosRota += boas.count } else if let erro { self.erroRota = erro.localizedDescription }
+                }
+            }
         }
     }
 }

@@ -69,14 +69,15 @@ struct PainelGuiado: View {
 
     private var principal: some View {
         let p = d.passo
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack {
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
                 Text(d.pausado ? "PAUSADO" : p.rotulo.uppercased())
-                    .font(.system(size: 13, weight: .heavy))
+                    .font(.system(size: 16, weight: .heavy))
                     .foregroundStyle(d.pausado ? .orange : p.cor)
                     .lineLimit(1)
-                Spacer(minLength: 0)
-                Text(p.meta).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
+                Text(p.meta).font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
             }
 
             falta
@@ -84,60 +85,62 @@ struct PainelGuiado: View {
             if let f = p.faixa {
                 FaixaPace(rapido: f.rapido, lento: f.lento, pace: d.paceAtual, situacao: d.situacao, aod: aod)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("PACE ATUAL").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
-                    Text(Fmt.pace(d.paceAtual)).font(.system(size: 18, weight: .bold, design: .rounded)).monospacedDigit()
-                }
-                .frame(height: 40, alignment: .center)
+                numeroComRotulo(Fmt.pace(d.paceAtual), tamanho: 34, rotulo: "PACE\nATUAL")
             }
 
-            HStack(alignment: .lastTextBaseline, spacing: 3) {
-                Text(Fmt.pace(d.paceEtapa))
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.7)
-                    .lineLimit(1)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("/km").font(.system(size: 12, weight: .semibold))
-                    Text("PACE DA\nETAPA").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
-                        .fixedSize()
-                }
-            }
+            numeroComRotulo(Fmt.pace(d.paceEtapa), unidade: "/km", tamanho: 44, rotulo: "PACE\nETAPA")
 
             if semMeta, let continuar, !d.pausado {
                 Button(action: continuar) {
-                    Text("Continuar").font(.system(size: 16, weight: .bold)).frame(maxWidth: .infinity)
+                    Text("Continuar").font(.system(size: 17, weight: .bold)).frame(maxWidth: .infinity)
                 }
                 .tint(p.cor)
             }
 
             BarraPassos(passos: d.passos, indice: d.indice, progresso: d.progresso)
+                .padding(.top, 2)
 
-            HStack {
-                Text("\(Fmt.km(d.distancia)) km").font(.system(size: 14, weight: .semibold, design: .rounded))
-                Text("TOTAL").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                IndicadorFC(fc: d.fc)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text("\(Fmt.km(d.distancia)) km").font(.system(size: 28, weight: .bold, design: .rounded))
+                Text("TOTAL").font(.system(size: 13, weight: .heavy)).foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity)
             .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+        }
+    }
+
+    /// Número grande com um rótulo curto em duas linhas ao lado (como "NEXT LAP").
+    private func numeroComRotulo(_ valor: String, unidade: String? = nil, tamanho: CGFloat, rotulo: String) -> some View {
+        HStack(alignment: .lastTextBaseline, spacing: 4) {
+            Text(valor)
+                .font(.system(size: tamanho, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            if let unidade {
+                Text(unidade).font(.system(size: tamanho * 0.42, weight: .bold, design: .rounded)).padding(.leading, -3)
+            }
+            Text(rotulo)
+                .font(.system(size: 12, weight: .heavy))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize()
+                .padding(.leading, 2)
         }
     }
 
     private var falta: some View {
-        HStack(alignment: .lastTextBaseline, spacing: 4) {
+        Group {
             if let m = d.faltaMetros {
-                Text(Fmt.restante(m)).font(.system(size: 22, weight: .bold, design: .rounded))
+                numeroComRotulo(Fmt.restante(m), tamanho: 38, rotulo: "PARA A\nPRÓXIMA")
             } else if let s = d.faltaSegundos {
-                Text(Fmt.tempo(s)).font(.system(size: 22, weight: .bold, design: .rounded))
+                numeroComRotulo(Fmt.tempo(s), tamanho: 38, rotulo: "PARA A\nPRÓXIMA")
             } else {
-                Text("Livre").font(.system(size: 20, weight: .bold, design: .rounded))
+                numeroComRotulo("Livre", tamanho: 32, rotulo: "PULE NOS\nCONTROLES")
             }
-            Text(d.faltaMetros == nil && d.faltaSegundos == nil ? "pule nos controles" : "para a próxima")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
         }
-        .monospacedDigit()
-        .lineLimit(1)
     }
 }
 
@@ -221,8 +224,8 @@ struct IndicadorFC: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Image(systemName: "heart.fill").font(.system(size: 10)).foregroundStyle(.red)
-            Text(fc.map { "\(Int($0))" } ?? "--").font(.system(size: 14, weight: .semibold, design: .rounded))
+            Image(systemName: "heart.fill").font(.system(size: 14)).foregroundStyle(.red)
+            Text(fc.map { "\(Int($0))" } ?? "--").font(.system(size: 20, weight: .bold, design: .rounded))
         }
     }
 }
@@ -236,11 +239,20 @@ struct FaixaPace: View {
     var aod = false
 
     var body: some View {
-        VStack(spacing: 1) {
-            Text(pace == nil ? "AGUARDANDO GPS" : situacao.texto)
-                .font(.system(size: 11, weight: .heavy))
-                .foregroundStyle(pace == nil ? .secondary : situacao.cor)
-                .frame(maxWidth: .infinity)
+        VStack(spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Fmt.pace(lento)).foregroundStyle(Situacao.lento.cor)
+                Spacer(minLength: 2)
+                Text(pace == nil ? "SEM GPS" : situacao.texto)
+                    .foregroundStyle(pace == nil ? .secondary : situacao.cor)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .layoutPriority(1)
+                Spacer(minLength: 2)
+                Text(Fmt.pace(rapido)).foregroundStyle(Situacao.rapido.cor)
+            }
+            .font(.system(size: 15, weight: .heavy, design: .rounded))
+            .monospacedDigit()
             GeometryReader { geo in
                 let w = geo.size.width
                 let margem = max(lento - rapido, 15)
@@ -253,32 +265,20 @@ struct FaixaPace: View {
                         .frame(width: x(rapido) - x(lento), height: 16)
                         .position(x: (x(rapido) + x(lento)) / 2, y: meio)
                     if let pace {
+                        // o pace atual é o número que mais se olha correndo: grande, sobre a barra
                         Text(Fmt.pace(pace))
-                            .font(.system(size: 13, weight: .heavy, design: .rounded))
+                            .font(.system(size: 32, weight: .heavy, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.black)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
+                            .padding(.horizontal, 7)
                             .background(Capsule().fill(situacao.cor))
-                            .overlay(Capsule().stroke(.black, lineWidth: 1.5))
-                            .position(x: min(max(x(pace), 18), w - 18), y: meio)
+                            .overlay(Capsule().stroke(.black, lineWidth: 2.5))
+                            .position(x: min(max(x(pace), 44), w - 44), y: meio)
                             .animation(aod ? nil : .easeOut(duration: 0.6), value: pace)
                     }
                 }
             }
-            .frame(height: 24)
-            GeometryReader { geo in
-                let w = geo.size.width
-                let margem = max(lento - rapido, 15)
-                let maisLento = lento + margem, maisRapido = rapido - margem
-                let x = { (p: Double) -> CGFloat in CGFloat((maisLento - p) / (maisLento - maisRapido)) * w }
-                Text(Fmt.pace(lento)).position(x: x(lento), y: 6)
-                Text(Fmt.pace(rapido)).position(x: x(rapido), y: 6)
-            }
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
-            .frame(height: 12)
+            .frame(height: 40)
         }
     }
 }

@@ -19,9 +19,10 @@ struct TelaCorrida: View {
                 ToolbarItem(placement: .topBarLeading) {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         Text(Fmt.tempo(g.decorrido(em: ctx.date)))
-                            .font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(g.estado == .pausado ? .orange : .yellow)
+                            .fixedSize()
                     }
                 }
             }
@@ -68,7 +69,6 @@ private struct Principal: View {
             continuar: { g.proximoPasso() })
     }
 
-    private var fcView: some View { IndicadorFC(fc: g.fc) }
 
     // volta em andamento e a última fechada
     private var voltaAtual: some View {
@@ -80,7 +80,8 @@ private struct Principal: View {
                 Text("ant. \(Fmt.pace(p))").foregroundStyle(.secondary)
             }
         }
-        .font(.system(size: 12, weight: .semibold, design: .rounded))
+        .font(.system(size: 17, weight: .bold, design: .rounded))
+        .minimumScaleFactor(0.7)
     }
 
     // todos os passos cumpridos
@@ -99,26 +100,26 @@ private struct Principal: View {
 
     // corrida livre: pace atual grande, distância e FC
     private var livre: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(g.estado == .pausado ? "PAUSADO" : "CORRIDA LIVRE")
-                .font(.system(size: 13, weight: .heavy))
+                .font(.system(size: 16, weight: .heavy))
                 .foregroundStyle(g.estado == .pausado ? .orange : .green)
-            HStack(alignment: .lastTextBaseline, spacing: 3) {
-                Text(Fmt.pace(g.paceAtual)).font(.system(size: 44, weight: .bold, design: .rounded))
-                Text("/km").font(.system(size: 13, weight: .semibold))
-            }
-            Text("PACE ATUAL").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
-            Spacer(minLength: 2)
+            grande(Fmt.pace(g.paceAtual), unidade: "/km", tamanho: 54, rotulo: "PACE\nATUAL")
             voltaAtual
-            HStack(alignment: .lastTextBaseline, spacing: 3) {
-                Text(Fmt.km(g.distancia)).font(.system(size: 32, weight: .bold, design: .rounded))
-                Text("km").font(.system(size: 13, weight: .semibold))
-                Spacer(minLength: 0)
-                fcView
-            }
+            Spacer(minLength: 2)
+            grande(Fmt.km(g.distancia), unidade: "km", tamanho: 44, rotulo: "TOTAL")
+                .frame(maxWidth: .infinity)
         }
         .monospacedDigit()
         .lineLimit(1)
+    }
+
+    private func grande(_ valor: String, unidade: String, tamanho: CGFloat, rotulo: String) -> some View {
+        HStack(alignment: .lastTextBaseline, spacing: 2) {
+            Text(valor).font(.system(size: tamanho, weight: .bold, design: .rounded)).minimumScaleFactor(0.6)
+            Text(unidade).font(.system(size: tamanho * 0.42, weight: .bold, design: .rounded))
+            Text(rotulo).font(.system(size: 12, weight: .heavy)).foregroundStyle(.secondary).lineLimit(2).fixedSize().padding(.leading, 4)
+        }
     }
 }
 
