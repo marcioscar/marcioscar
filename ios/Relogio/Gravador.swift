@@ -48,6 +48,8 @@ final class Gravador: NSObject {
     /// Precisão do GPS em metros (menor é melhor), para a tela de espera
     private(set) var precisaoGPS: Double?
     var gpsPronto: Bool { (precisaoGPS ?? .infinity) <= 10 }
+    /// Durante a corrida: há sinal utilizável (a mesma precisão que entra no mapa).
+    var temSinalGPS: Bool { (precisaoGPS ?? .infinity) <= 50 }
     private var avisouGPS = false
     private(set) var resumo: Resumo?
     /// Segmentos já fechados

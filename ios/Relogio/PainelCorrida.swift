@@ -48,6 +48,8 @@ struct DadosPainel {
     var distancia: Double
     var fc: Double?
     var proximo: Passo? = nil
+    /// o GPS tem sinal (independe de já haver pace: ele só sai depois de alguns segundos correndo)
+    var gpsOk: Bool = true
 }
 
 /// Etapa e meta, quanto falta, faixa de pace com o marcador, pace da etapa, barra de etapas, total e FC.
@@ -83,7 +85,7 @@ struct PainelGuiado: View {
             falta
 
             if let f = p.faixa {
-                FaixaPace(rapido: f.rapido, lento: f.lento, pace: d.paceAtual, situacao: d.situacao, aod: aod)
+                FaixaPace(rapido: f.rapido, lento: f.lento, pace: d.paceAtual, situacao: d.situacao, gpsOk: d.gpsOk, aod: aod)
             } else {
                 numeroComRotulo(Fmt.pace(d.paceAtual), tamanho: 34, rotulo: "PACE\nATUAL")
             }
@@ -236,14 +238,18 @@ struct FaixaPace: View {
     let lento: Double
     let pace: Double?
     let situacao: Situacao
+    var gpsOk = true
     var aod = false
+
+    /// Sem pace ainda: com sinal, está medindo (ou parado); sem sinal, falta GPS.
+    private var semPace: String { gpsOk ? "MEDINDO…" : "SEM GPS" }
 
     var body: some View {
         VStack(spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
                 Text(Fmt.pace(lento)).foregroundStyle(Situacao.lento.cor)
                 Spacer(minLength: 2)
-                Text(pace == nil ? "SEM GPS" : situacao.texto)
+                Text(pace == nil ? semPace : situacao.texto)
                     .foregroundStyle(pace == nil ? .secondary : situacao.cor)
                     .lineLimit(1)
                     .fixedSize()

@@ -65,7 +65,7 @@ private struct Principal: View {
             passo: p, pausado: g.estado == .pausado, faltaMetros: f.metros, faltaSegundos: f.segundos,
             paceAtual: g.paceAtual, situacao: g.situacao, paceEtapa: g.paceDoPasso(em: agora),
             passos: g.passos, indice: g.indice, progresso: g.progressoDoPasso(em: agora),
-            distancia: g.distancia, fc: g.fc, proximo: g.passoSeguinte), aod: aod,
+            distancia: g.distancia, fc: g.fc, proximo: g.passoSeguinte, gpsOk: g.temSinalGPS), aod: aod,
             continuar: { g.proximoPasso() })
     }
 
