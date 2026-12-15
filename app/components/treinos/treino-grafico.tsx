@@ -3,6 +3,8 @@ import { expandirEtapas, metrosDaEtapa, type DadosEstrutura } from "~/lib/treino
 
 // Uma cor por zona (Z1 leve → Z6 velocidade), tiradas da paleta do app.
 export const COR_ZONA: Record<number, string> = {
+	// 0 = ritmo livre
+	0: "var(--muted-foreground)",
 	1: "var(--paleta-7)",
 	2: "var(--paleta-1)",
 	3: "var(--paleta-3)",
@@ -12,7 +14,7 @@ export const COR_ZONA: Record<number, string> = {
 };
 
 export function corDaEtapa(e: EtapaRelogio): string {
-	return COR_ZONA[e.zona ?? 2];
+	return COR_ZONA[e.zona ?? 0];
 }
 
 /** Perfil do treino: uma barra por etapa, largura pela distância e altura pela zona. */

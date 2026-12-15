@@ -34,7 +34,7 @@ import { MusculacaoEditor } from "./musculacao-editor";
 import type { TreinoMusculacaoDados } from "~/lib/musculacao";
 
 type Unidade = "km" | "m" | "min" | "s";
-type PapelEditavel = "trabalho" | "recuperacao";
+type PapelEditavel = "trabalho" | "recuperacao" | "aquecimento";
 
 type EtapaForm = { papel: PapelEditavel; valor: string; unidade: Unidade; zona: number; pace: string };
 type SimplesForm = Omit<EtapaForm, "papel">;
@@ -53,12 +53,13 @@ const SELECT = "border-input bg-background h-9 rounded-md border px-2 text-sm";
 // ── conversões formulário ⇄ dados ─────────────────────────────────────────
 
 function simplesDeEtapa(e: EtapaRelogio): SimplesForm {
-	const zona = e.zona ?? 2;
+	// 0 = ritmo livre
+	const zona = e.zona ?? 0;
 	const z = ZONAS_RITMO[zona - 1];
 	const custom =
 		e.paceRapidoSeg != null &&
 		e.paceLentoSeg != null &&
-		(Math.round(e.paceRapidoSeg) !== z.rapidoSeg || Math.round(e.paceLentoSeg) !== z.lentoSeg);
+		(!z || Math.round(e.paceRapidoSeg) !== z.rapidoSeg || Math.round(e.paceLentoSeg) !== z.lentoSeg);
 	const pace = custom ? `${formatarPaceSeg(e.paceRapidoSeg!)}-${formatarPaceSeg(e.paceLentoSeg!)}` : "";
 
 	if (e.distanciaM) {
@@ -84,7 +85,7 @@ function formDeDados(t: TreinoManualDados): Form {
 			repeticoes: String(b.repeticoes),
 			etapas: b.etapas.map((e) => ({
 				...simplesDeEtapa(e),
-				papel: (e.papel === "recuperacao" ? "recuperacao" : "trabalho") as PapelEditavel,
+				papel: (e.papel === "desaquecimento" ? "trabalho" : e.papel) as PapelEditavel,
 			})),
 		})),
 		desaquecimento: t.desaquecimento ? simplesDeEtapa(t.desaquecimento) : null,
@@ -174,7 +175,7 @@ function CamposMeta({
 	valor: SimplesForm;
 	onChange: (v: SimplesForm) => void;
 }) {
-	const z = ZONAS_RITMO[valor.zona - 1];
+	const z = valor.zona > 0 ? ZONAS_RITMO[valor.zona - 1] : null;
 	return (
 		<div className="flex flex-wrap items-center gap-2">
 			<Input
@@ -201,6 +202,7 @@ function CamposMeta({
 				onChange={(e) => onChange({ ...valor, zona: Number(e.target.value) })}
 				aria-label={`${rotulo}: zona`}
 				style={{ borderLeft: `4px solid ${COR_ZONA[valor.zona]}` }}>
+				<option value={0}>Ritmo livre</option>
 				{ZONAS_RITMO.map((zz, i) => (
 					<option key={zz.id} value={i + 1}>
 						{zz.id} {zz.nome} · {formatarPaceSeg(zz.lentoSeg)}–{formatarPaceSeg(zz.rapidoSeg)}
@@ -212,7 +214,7 @@ function CamposMeta({
 				value={valor.pace}
 				onChange={(e) => onChange({ ...valor, pace: e.target.value })}
 				aria-label={`${rotulo}: pace personalizado`}
-				placeholder={`pace ${formatarPaceSeg(z.rapidoSeg)}-${formatarPaceSeg(z.lentoSeg)}`}
+				placeholder={z ? `pace ${formatarPaceSeg(z.rapidoSeg)}-${formatarPaceSeg(z.lentoSeg)}` : "sem pace"}
 			/>
 		</div>
 	);
@@ -476,6 +478,7 @@ export function TreinoEditorDialog({ data, inicial, musculacaoInicial = null, ro
 														aria-label={`Bloco ${i + 1}, etapa ${k + 1}: tipo`}>
 														<option value="trabalho">Corrida</option>
 														<option value="recuperacao">Recuperação</option>
+														<option value="aquecimento">Aquecimento</option>
 													</select>
 													<div className="flex items-center gap-1">
 														<Button

@@ -2,7 +2,7 @@
 // Mesmo formato que o app do Apple Watch recebe (EtapaRelogio / SessaoRelogio).
 
 import type { EtapaRelogio, SessaoRelogio } from '~/lib/treino-para-relogio'
-import { ZONAS_RITMO } from '~/lib/zonas-pace'
+import { ZONAS_RITMO, zonaDoPace } from '~/lib/zonas-pace'
 
 // musculação tem tipo próprio no relógio, mas é montada em outro editor: aqui só entram corridas e descanso
 export type TipoTreino = Exclude<SessaoRelogio['tipo'], 'musculacao'> | 'descanso'
@@ -31,9 +31,14 @@ export type TreinoManualDados = {
 export function etapaZona(
 	papel: EtapaRelogio['papel'],
 	meta: { distanciaM?: number; tempoSeg?: number },
+	/** 1–6; 0 = ritmo livre */
 	zona: number,
 	pace?: { rapido: number; lento: number } | null,
 ): EtapaRelogio {
+	if (zona === 0 && !pace) {
+		return { papel, distanciaM: meta.distanciaM ?? null, tempoSeg: meta.tempoSeg ?? null, zona: null, paceRapidoSeg: null, paceLentoSeg: null }
+	}
+	if (zona === 0 && pace) zona = parseInt(zonaDoPace((pace.rapido + pace.lento) / 2).id.slice(1), 10)
 	const z = ZONAS_RITMO[Math.min(Math.max(zona, 1), 6) - 1]
 	const faixa = pace ?? { rapido: z.rapidoSeg, lento: z.lentoSeg }
 	return {
@@ -403,10 +408,7 @@ export function estimarKm(t: Pick<TreinoManualDados, 'aquecimento' | 'blocos' | 
 	const soma = (e: EtapaRelogio | null, vezes: number) => {
 		if (!e) return
 		if (e.distanciaM) total += e.distanciaM * vezes
-		else if (e.tempoSeg) {
-			const pace = e.paceRapidoSeg && e.paceLentoSeg ? (e.paceRapidoSeg + e.paceLentoSeg) / 2 : 360
-			total += (e.tempoSeg / pace) * 1000 * vezes
-		}
+		else total += metrosDaEtapa(e) * vezes
 	}
 	soma(t.aquecimento, 1)
 	for (const b of t.blocos) for (const e of b.etapas) soma(e, b.repeticoes)
@@ -456,6 +458,8 @@ function paceMedio(e: EtapaRelogio): number {
 
 export function metrosDaEtapa(e: EtapaRelogio): number {
 	if (e.distanciaM) return e.distanciaM
+	// pausa com ritmo livre é descanso: não soma distância
+	if (e.papel === 'recuperacao' && !e.paceRapidoSeg) return 0
 	if (e.tempoSeg) return (e.tempoSeg / paceMedio(e)) * 1000
 	return 0
 }

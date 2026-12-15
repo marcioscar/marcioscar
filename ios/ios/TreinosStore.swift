@@ -1,6 +1,7 @@
 import CryptoKit
 import HealthKit
 import SwiftUI
+import WidgetKit
 import WorkoutKit
 
 @Observable
@@ -56,6 +57,7 @@ final class TreinosStore {
             TabelaZonas.atualizar(r.zonas)
             sessoes = r.sessoes.sorted { $0.data < $1.data }
             erro = nil
+            WidgetCenter.shared.reloadAllTimelines()
             await removerOrfaosDoRelogio(r)
         } catch {
             erro = error.localizedDescription

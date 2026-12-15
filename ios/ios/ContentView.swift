@@ -1,5 +1,6 @@
 import HealthKit
 import SwiftUI
+import WidgetKit
 import WorkoutKit
 
 private let ptBR = Locale(identifier: "pt_BR")
@@ -58,7 +59,14 @@ struct ContentView: View {
         .sheet(isPresented: $mostrarAjustes) {
             AjustesView(aoSalvar: { await store.carregar() }, aoLimpar: { await store.limparRelogio() }, saude: saude)
         }
+        // toque no widget
+        .onOpenURL { url in if url.host() == "hoje" { aba = .hoje } }
+        // treino novo do Saúde no site: o widget pode já ter que pular para o próximo
+        .onChange(of: saude.fase) { _, nova in
+            if case .concluido = nova { WidgetCenter.shared.reloadAllTimelines() }
+        }
         .task {
+            Servidor.prepararParaWidget()
             if !Servidor.configurado, !CommandLine.arguments.contains("-passaporte"), !CommandLine.arguments.contains("-recordes") { mostrarAjustes = true }
             saude.sincronizarAoAbrir()
             Task { await FotosStore.comum.carregar() }
@@ -194,7 +202,7 @@ struct CartaoHoje: View {
                 }
             }
 
-            Text(sessao.ehMusculacao ? sessao.titulo : (sessao.blocos.first.map { $0.repeticoes > 1 } == true ? (sessao.resumoTrabalho ?? sessao.titulo) : sessao.titulo))
+            Text(sessao.ehMusculacao ? sessao.titulo : (sessao.blocos.count == 1 && sessao.blocos[0].repeticoes > 1 ? (sessao.resumoTrabalho ?? sessao.titulo) : sessao.titulo))
                 .font(.system(size: 34, weight: .heavy))
                 .foregroundStyle(Tema.texto)
                 .fixedSize(horizontal: false, vertical: true)

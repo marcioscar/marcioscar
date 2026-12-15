@@ -1,6 +1,14 @@
 import SwiftUI
 
 extension Sessao {
+    static func chave(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
+    }
+
     /// Todas as etapas na ordem em que acontecem, repetindo os blocos.
     var etapasExpandidas: [Etapa] {
         var r: [Etapa] = []
@@ -18,6 +26,8 @@ extension Sessao {
     /// Distância estimada (m) de uma etapa; tempo vira distância pela velocidade média da faixa.
     func metros(_ e: Etapa) -> Double {
         if let d = e.distanciaM { return d }
+        // pausa com ritmo livre é descanso: não soma distância
+        if e.papel == .recuperacao, e.faixaKmh == nil { return 0 }
         if let t = e.tempoSeg { return velocidadeMedia(e) / 3.6 * t }
         return 0
     }
@@ -44,10 +54,13 @@ extension Sessao {
         }
     }
 
+    /// Primeiro bloco com esforço (antes dele pode haver um segundo aquecimento).
+    var blocoPrincipal: Bloco? { blocos.first { $0.etapas.contains { $0.papel == .trabalho } } }
+
     /// Pace do trabalho principal e da recuperação (primeiro bloco), para o cartão de hoje.
-    var paceTrabalho: String? { blocos.first?.etapas.first(where: { $0.papel == .trabalho })?.textoPace }
+    var paceTrabalho: String? { blocoPrincipal?.etapas.first(where: { $0.papel == .trabalho })?.textoPace }
     var resumoTrabalho: String? {
-        guard let b = blocos.first, let e = b.etapas.first(where: { $0.papel == .trabalho }) else { return nil }
+        guard let b = blocoPrincipal, let e = b.etapas.first(where: { $0.papel == .trabalho }) else { return nil }
         return b.repeticoes > 1 ? "\(b.repeticoes) × \(e.descricaoMeta)" : e.descricaoMeta
     }
 
@@ -74,9 +87,12 @@ struct GraficoEstrutura: View {
         GeometryReader { geo in
             let espaco: CGFloat = 3
             let util = geo.size.width - espaco * CGFloat(max(etapas.count - 1, 0))
+            // etapas curtas têm largura mínima: as larguras são reduzidas juntas para o gráfico não passar da margem
+            let larguras = etapas.map { max(util * CGFloat(sessao.metros($0) / total), 5) }
+            let escala = min(1, util / max(larguras.reduce(0, +), 1))
             HStack(alignment: .bottom, spacing: espaco) {
-                ForEach(Array(etapas.enumerated()), id: \.offset) { _, e in
-                    let largura = max(util * CGFloat(sessao.metros(e) / total), 5)
+                ForEach(Array(etapas.enumerated()), id: \.offset) { i, e in
+                    let largura = max(larguras[i] * escala, 1)
                     RoundedRectangle(cornerRadius: 4)
                         .fill(e.papel.cor)
                         .frame(width: largura, height: altura * alturaRelativa(e))

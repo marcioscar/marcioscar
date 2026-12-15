@@ -30,6 +30,14 @@ enum ConstrutorWorkout {
         )
     }
 
+    /// Aquecimento dentro de um bloco (o segundo aquecimento): sem nome, o relógio mostraria "Trabalho".
+    private static func comNome(_ e: Etapa) -> Etapa {
+        guard e.papel == .aquecimento, e.nome == nil else { return e }
+        var n = e
+        n.nome = "Aquecimento"
+        return n
+    }
+
     private static func passo(_ e: Etapa) -> WorkoutStep {
         // o nome da etapa (ex.: o exercício) só existe no iOS 18 ou mais
         if #available(iOS 18.0, *), let nome = e.nome, !nome.isEmpty {
@@ -71,7 +79,7 @@ enum ConstrutorWorkout {
         let blocos = sessao.blocos.map { bloco in
             IntervalBlock(
                 steps: bloco.etapas.map { e in
-                    IntervalStep(e.papel == .recuperacao ? .recovery : .work, step: passo(e))
+                    IntervalStep(e.papel == .recuperacao ? .recovery : .work, step: passo(comNome(e)))
                 },
                 iterations: bloco.repeticoes
             )
