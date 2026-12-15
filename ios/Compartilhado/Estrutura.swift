@@ -1,6 +1,15 @@
 import SwiftUI
 
 extension Sessao {
+    /// Endereço que abre este treino no app (usado pelo widget).
+    var linkNoApp: URL? {
+        var c = URLComponents()
+        c.scheme = "treinowatch"
+        c.host = "treino"
+        c.queryItems = [URLQueryItem(name: "id", value: id)]
+        return c.url
+    }
+
     static func chave(_ d: Date) -> String {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)

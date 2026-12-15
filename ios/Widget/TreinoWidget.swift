@@ -6,11 +6,19 @@ struct TreinoWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ProximoTreino", provider: ProvedorTreino()) { entrada in
             TelaWidget(entrada: entrada)
-                .widgetURL(URL(string: "treinowatch://hoje"))
+                .widgetURL(entrada.estado.link)
         }
         .configurationDisplayName("Próximo treino")
         .description("Dia, tipo, distância e pace do seu próximo treino.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
+    }
+}
+
+extension EstadoWidget {
+    /// O que o app abre ao tocar no widget: o treino mostrado ou, sem treino, a semana.
+    var link: URL? {
+        if case .treino(let s, _, _) = self { return s.linkNoApp }
+        return URL(string: "treinowatch://semana")
     }
 }
 
@@ -156,9 +164,12 @@ private struct Medio: View {
                 }
                 Spacer(minLength: 2)
                 if let seguinte {
-                    Text("\(Text("Depois").foregroundStyle(Tema.textoSuave)) \(DiaTreino(sessao: seguinte, agora: agora).curto) · \(seguinte.linhaCurta)")
+                    let linha = Text("\(Text("Depois").foregroundStyle(Tema.textoSuave)) \(DiaTreino(sessao: seguinte, agora: agora).curto) · \(seguinte.linhaCurta)")
                         .font(.caption)
                         .foregroundStyle(Tema.texto)
+                        .frame(maxWidth: .infinity, minHeight: 22, alignment: .bottomLeading)
+                        .contentShape(Rectangle())
+                    if let link = seguinte.linkNoApp { Link(destination: link) { linha } } else { linha }
                 }
             }
             .lineLimit(1)

@@ -10,6 +10,8 @@ struct ContentView: View {
     @State private var saude = SaudeSync()
     @State private var detalhe: Sessao?
     @State private var mostrarAjustes = false
+    /// treino tocado no widget, à espera de a semana carregar
+    @State private var treinoPedido: String?
     #if DEBUG
     @State private var aba: Aba = CommandLine.arguments.contains("-passaporte") ? .maratonas : .resultados
     #else
@@ -60,7 +62,15 @@ struct ContentView: View {
             AjustesView(aoSalvar: { await store.carregar() }, aoLimpar: { await store.limparRelogio() }, saude: saude)
         }
         // toque no widget
-        .onOpenURL { url in if url.host() == "hoje" { aba = .hoje } }
+        .onOpenURL { url in
+            mostrarAjustes = false
+            aba = .semana
+            treinoPedido = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value
+            abrirPedido()
+        }
+        .onChange(of: store.sessoes) { abrirPedido() }
+        // terminou de carregar e o treino não existe mais: fica na semana
+        .onChange(of: store.carregando) { _, carregando in if !carregando { treinoPedido = nil } }
         // treino novo do Saúde no site: o widget pode já ter que pular para o próximo
         .onChange(of: saude.fase) { _, nova in
             if case .concluido = nova { WidgetCenter.shared.reloadAllTimelines() }
@@ -80,6 +90,14 @@ struct ContentView: View {
                 Task { await FotosStore.comum.carregar() }
             }
         }
+    }
+}
+
+extension ContentView {
+    private func abrirPedido() {
+        guard let id = treinoPedido, let s = store.sessoes.first(where: { $0.id == id }) else { return }
+        treinoPedido = nil
+        detalhe = s
     }
 }
 
