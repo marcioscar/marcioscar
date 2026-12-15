@@ -57,9 +57,71 @@ struct TotaisResultados {
     var tempoDistanciaSeg = 0.0
 }
 
+/// Melhor tempo do Marcio numa distância (GET /api/recordes).
+struct RecordePessoal: Codable, Identifiable {
+    var chave: String
+    var distanciaM: Double
+    var tempoSeg: Double
+    var paceSeg: Double
+    var data: String
+    var nome: String
+    var id: String { chave }
+
+    var titulo: String {
+        switch chave {
+        case "5k": "5 km"
+        case "10k": "10 km"
+        case "15k": "15 km"
+        case "meia": "Meia"
+        default: "Maratona"
+        }
+    }
+    var cor: Color {
+        switch chave {
+        case "5k": Tema.azul
+        case "10k": Tema.aqua
+        case "15k": Tema.roxo
+        case "meia": Tema.laranja
+        default: Tema.vermelho
+        }
+    }
+    var selo: String { chave == "meia" ? "21" : chave == "maratona" ? "42" : chave.replacingOccurrences(of: "k", with: "") }
+    /// "fev/18"
+    var mesAno: String {
+        let p = data.split(separator: "-")
+        let meses = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+        guard p.count == 3, let m = Int(p[1]), (1...12).contains(m) else { return data }
+        return "\(meses[m - 1])/\(p[0].suffix(2))"
+    }
+}
+
+extension Servidor {
+    static func buscarRecordes() async throws -> Data { try await executar(try requisicao("api/recordes")) }
+}
+
 @Observable
 @MainActor
 final class ResultadosStore {
+    private(set) var recordes: [RecordePessoal] = []
+    private(set) var erroRecordes: String?
+    private static let arquivoRecordes = URL.cachesDirectory.appending(path: "recordes.json")
+
+    func carregarRecordes() async {
+        struct Resposta: Decodable { var recordes: [RecordePessoal] }
+        // mostra na hora os últimos baixados e atualiza por trás
+        if recordes.isEmpty, let d = try? Data(contentsOf: Self.arquivoRecordes), let r = try? JSONDecoder().decode(Resposta.self, from: d) {
+            recordes = r.recordes
+        }
+        do {
+            let d = try await Servidor.buscarRecordes()
+            recordes = try JSONDecoder().decode(Resposta.self, from: d).recordes
+            try? d.write(to: Self.arquivoRecordes)
+            erroRecordes = nil
+        } catch {
+            if !Task.isCancelled { erroRecordes = error.localizedDescription }
+        }
+    }
+
     var treinos: [ResumoCorrida] = []
     var periodo: PeriodoResultados = .mes
     var ano = Calendar.current.component(.year, from: Date())
@@ -194,6 +256,8 @@ final class ResultadosStore {
 
 struct ResultadosView: View {
     @State private var store = ResultadosStore()
+    /// painel à mostra: 0 = totais do período, 1 = recordes pessoais
+    @State private var painel: Int? = 0
     @Environment(\.scenePhase) private var fase
     var saude: SaudeSync
     var ajustes: () -> Void
@@ -219,7 +283,7 @@ struct ResultadosView: View {
                 .padding(.top, 8)
 
                 seletorDePeriodo
-                totalizadores
+                paineis
                 filtros
 
                 if let erro = store.erro {
@@ -252,7 +316,18 @@ struct ResultadosView: View {
             .padding(.bottom, 32)
         }
         .background(FundoColorido())
-        .refreshable { await store.carregar(saude: saude) }
+        .refreshable {
+            await store.carregar(saude: saude)
+            await store.carregarRecordes()
+        }
+        .task { await store.carregarRecordes() }
+        #if DEBUG
+        .task {
+            guard CommandLine.arguments.contains("-recordes") else { return }
+            try? await Task.sleep(for: .milliseconds(150))
+            painel = 1
+        }
+        #endif
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(for: ResumoCorrida.self) { t in
             ResultadoCorridaView(resumo: t, saude: saude, marcaInicial: store.marcas[t.id]) { nova in
@@ -307,6 +382,55 @@ struct ResultadosView: View {
 
     // MARK: totalizadores
 
+    /// Totais do período e, arrastando para o lado, os recordes pessoais.
+    private var paineis: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    totalizadores.containerRelativeFrame(.horizontal).id(0)
+                    recordes.containerRelativeFrame(.horizontal).id(1)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $painel)
+
+            HStack(spacing: 6) {
+                ForEach(0..<2, id: \.self) { i in
+                    Capsule()
+                        .fill(painel == i ? Tema.texto : Tema.texto.opacity(0.2))
+                        .frame(width: painel == i ? 18 : 7, height: 7)
+                }
+            }
+            .animation(.snappy, value: painel)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var recordes: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("RECORDES PESSOAIS").font(.caption.weight(.heavy)).tracking(0.8).foregroundStyle(Color.white.opacity(0.6))
+            if store.recordes.isEmpty {
+                Text(store.erroRecordes ?? "Carregando…").font(.footnote).foregroundStyle(Color.white.opacity(0.65))
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 14) {
+                    ForEach(store.recordes) { CelulaRecorde(recorde: $0) }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Self.fundoPainel, in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private static let fundoPainel = LinearGradient(
+        colors: [Color(red: 0.09, green: 0.10, blue: 0.14), Color(red: 0.14, green: 0.15, blue: 0.23)],
+        startPoint: .topLeading, endPoint: .bottomTrailing
+    )
+
     private var totalizadores: some View {
         let t = store.totais
         let tipoRotulo = store.filtro == .todos ? "corridas" : store.filtro.rotulo.lowercased()
@@ -328,11 +452,8 @@ struct ResultadosView: View {
             }
         }
         .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(colors: [Color(red: 0.09, green: 0.10, blue: 0.14), Color(red: 0.14, green: 0.15, blue: 0.23)], startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: 24)
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Self.fundoPainel, in: RoundedRectangle(cornerRadius: 24))
     }
 
     // MARK: filtros
@@ -542,6 +663,31 @@ struct TotalColorido: View {
             }
             Spacer(minLength: 0)
         }
+    }
+}
+
+/// Um recorde no painel: distância, tempo, pace e o dia.
+private struct CelulaRecorde: View {
+    let recorde: RecordePessoal
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(recorde.selo)
+                .font(.subheadline.weight(.heavy))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(recorde.cor, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(recorde.titulo).font(.caption.weight(.medium)).foregroundStyle(Color.white.opacity(0.65))
+                Text(formatarDuracao(recorde.tempoSeg)).font(.title3.weight(.heavy)).foregroundStyle(.white)
+                Text("\(formatarPace(recorde.paceSeg))/km · \(recorde.mesAno)").font(.caption2.weight(.medium)).foregroundStyle(Color.white.opacity(0.65))
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -22,6 +22,7 @@ export default [
   route("api/treino-planejado", "routes/api.treino-planejado.ts"),
   route("api/vpontos", "routes/api.vpontos.ts"),
   route("api/maratonas", "routes/api.maratonas.ts"),
+  route("api/recordes", "routes/api.recordes.ts"),
   route("api/fotos-treino", "routes/api.fotos-treino.ts"),
   route("api/treino-marca", "routes/api.treino-marca.ts"),
   route("api/corridas-relogio", "routes/api.corridas-relogio.ts"),

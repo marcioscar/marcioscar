@@ -59,7 +59,7 @@ struct ContentView: View {
             AjustesView(aoSalvar: { await store.carregar() }, aoLimpar: { await store.limparRelogio() }, saude: saude)
         }
         .task {
-            if !Servidor.configurado, !CommandLine.arguments.contains("-passaporte") { mostrarAjustes = true }
+            if !Servidor.configurado, !CommandLine.arguments.contains("-passaporte"), !CommandLine.arguments.contains("-recordes") { mostrarAjustes = true }
             saude.sincronizarAoAbrir()
             Task { await FotosStore.comum.carregar() }
             await store.carregar()
