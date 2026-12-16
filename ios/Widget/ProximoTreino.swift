@@ -10,9 +10,17 @@ enum EstadoWidget {
     case semDados
 }
 
+/// Quilômetros da semana (segunda a domingo): corridos e planejados.
+struct VolumeSemana {
+    var feitoKm: Double
+    /// 0 quando não há corrida planejada na semana
+    var planejadoKm: Double
+}
+
 struct EntradaTreino: TimelineEntry {
     var date: Date
     var estado: EstadoWidget
+    var volume: VolumeSemana? = nil
 }
 
 /// Última resposta do site, guardada para o widget não ficar vazio sem internet.
@@ -21,6 +29,8 @@ struct SemanaGuardada: Codable {
     var sessoes: [Sessao]
     /// dias (yyyy-MM-dd) em que já houve corrida
     var diasCorridos: [String]
+    /// km corridos na semana; nil quando ainda não deu para saber
+    var kmCorridos: Double? = nil
 
     private static let chave = "semanaGuardada"
 
@@ -30,6 +40,15 @@ struct SemanaGuardada: Codable {
 
     func guardar() {
         if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: Self.chave) }
+    }
+
+    func entrada(em momento: Date) -> EntradaTreino {
+        EntradaTreino(date: momento, estado: estado(em: momento), volume: volume(em: momento))
+    }
+
+    private func volume(em momento: Date) -> VolumeSemana? {
+        guard let kmCorridos, Sessao.chave(momento) <= fim else { return nil }
+        return VolumeSemana(feitoKm: kmCorridos, planejadoKm: sessoes.filter { !$0.ehMusculacao }.reduce(0) { $0 + $1.distanciaKm })
     }
 
     func estado(em momento: Date) -> EstadoWidget {
@@ -49,7 +68,7 @@ struct SemanaGuardada: Codable {
 
 struct ProvedorTreino: TimelineProvider {
     func placeholder(in context: Context) -> EntradaTreino {
-        EntradaTreino(date: Date(), estado: SemanaGuardada.exemplo.estado(em: Date()))
+        SemanaGuardada.exemplo.entrada(em: Date())
     }
 
     func getSnapshot(in context: Context, completion: @escaping (EntradaTreino) -> Void) {
@@ -58,7 +77,7 @@ struct ProvedorTreino: TimelineProvider {
         if context.isPreview, guardada?.sessoes.isEmpty ?? true {
             completion(placeholder(in: context))
         } else {
-            completion(EntradaTreino(date: Date(), estado: guardada?.estado(em: Date()) ?? .semDados))
+            completion(guardada?.entrada(em: Date()) ?? EntradaTreino(date: Date(), estado: .semDados))
         }
     }
 
@@ -76,7 +95,7 @@ struct ProvedorTreino: TimelineProvider {
 
             // uma entrada agora e outra na virada do dia
             let meiaNoite = Calendar.current.startOfDay(for: agora + 86_400)
-            let entradas = [agora, meiaNoite].map { EntradaTreino(date: $0, estado: semana?.estado(em: $0) ?? .semDados) }
+            let entradas = [agora, meiaNoite].map { semana?.entrada(em: $0) ?? EntradaTreino(date: $0, estado: .semDados) }
             let espera: TimeInterval = nova == nil ? 30 * 60 : 2 * 3600
             completion(Timeline(entries: entradas, policy: .after(min(agora + espera, meiaNoite + 60))))
         }
@@ -90,22 +109,28 @@ struct ProvedorTreino: TimelineProvider {
     private func buscar() async -> SemanaGuardada? {
         guard let r = try? await Servidor.buscarSemana(), let semana = r.semana else { return nil }
         TabelaZonas.atualizar(r.zonas)
-        return SemanaGuardada(fim: semana.fim, sessoes: r.sessoes, diasCorridos: await diasCorridos())
+        var nova = SemanaGuardada(fim: semana.fim, sessoes: r.sessoes, diasCorridos: [])
+        if let corridas = await corridasRecentes() {
+            // menos de 1 km é registro por engano
+            nova.diasCorridos = corridas.filter { $0.metros >= 1000 }.map(\.dia)
+            nova.kmCorridos = corridas.filter { $0.dia >= semana.inicio && $0.dia <= semana.fim }.reduce(0) { $0 + $1.metros } / 1000
+        } else if let antiga = SemanaGuardada.ler() {
+            // se esta busca falhar, vale o que já estava guardado: o widget ainda mostra o treino
+            nova.diasCorridos = antiga.diasCorridos
+            if antiga.fim == nova.fim { nova.kmCorridos = antiga.kmCorridos }
+        }
+        return nova
     }
 
-    /// Se esta busca falhar, vale o que já estava guardado: o widget ainda mostra o treino.
-    private func diasCorridos() async -> [String] {
-        do {
-            var req = try Servidor.requisicao("api/corridas-relogio")
-            req.url?.append(queryItems: [URLQueryItem(name: "limite", value: "5")])
-            let lista = try JSONDecoder().decode(Corridas.self, from: try await Servidor.executar(req)).corridas
-            let iso = ISO8601DateFormatter()
-            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            // menos de 1 km é registro por engano
-            return lista.filter { $0.distanciaM >= 1000 }.compactMap { iso.date(from: $0.dataInicio) }.map(Sessao.chave)
-        } catch {
-            return SemanaGuardada.ler()?.diasCorridos ?? []
-        }
+    /// As últimas corridas que chegaram ao site (30 sobram para uma semana); nil se a busca falhar.
+    private func corridasRecentes() async -> [(dia: String, metros: Double)]? {
+        guard var req = try? Servidor.requisicao("api/corridas-relogio") else { return nil }
+        req.url?.append(queryItems: [URLQueryItem(name: "limite", value: "30")])
+        guard let dados = try? await Servidor.executar(req),
+              let lista = try? JSONDecoder().decode(Corridas.self, from: dados).corridas else { return nil }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return lista.compactMap { c in iso.date(from: c.dataInicio).map { (Sessao.chave($0), c.distanciaM) } }
     }
 }
 
@@ -127,6 +152,6 @@ extension SemanaGuardada {
             id: "ex-2", data: dia(2), titulo: "Longão 18 km", tipo: .longao,
             blocos: [Bloco(repeticoes: 1, etapas: [Etapa(papel: .trabalho, distanciaM: 18_000, zona: .z2)])]
         )
-        return SemanaGuardada(fim: dia(7), sessoes: [tiros, longao], diasCorridos: [])
+        return SemanaGuardada(fim: dia(7), sessoes: [tiros, longao], diasCorridos: [], kmCorridos: 12.4)
     }
 }

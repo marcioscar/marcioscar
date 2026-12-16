@@ -9,7 +9,7 @@ struct TreinoWidget: Widget {
                 .widgetURL(entrada.estado.link)
         }
         .configurationDisplayName("Próximo treino")
-        .description("Dia, tipo, distância e pace do seu próximo treino.")
+        .description("Dia, tipo, distância e pace do seu próximo treino, e os km da semana.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
 }
@@ -39,10 +39,10 @@ struct TelaWidget: View {
                 case .accessoryInline: Label("\(dia.curto): \(s.linhaCurta)", systemImage: s.tipo.icone)
                 case .accessoryCircular: Circular(sessao: s, dia: dia)
                 case .accessoryRectangular: Retangular(sessao: s, dia: dia)
-                case .systemMedium: Medio(sessao: s, dia: dia, extras: extras, seguinte: seguinte, agora: entrada.date)
-                default: Pequeno(sessao: s, dia: dia, extras: extras)
+                case .systemMedium: Medio(sessao: s, dia: dia, extras: extras, seguinte: seguinte, agora: entrada.date, volume: entrada.volume)
+                default: Pequeno(sessao: s, dia: dia, extras: extras, volume: entrada.volume)
                 }
-            case .semTreinos(let texto): Vazio(icone: "checkmark.circle", texto: texto)
+            case .semTreinos(let texto): Vazio(icone: "checkmark.circle", texto: texto, volume: entrada.volume)
             case .semToken: Vazio(icone: "key.fill", texto: "Abra o app e salve o token")
             case .semDados: Vazio(icone: "arrow.clockwise", texto: "Abra o app para atualizar")
             }
@@ -100,6 +100,7 @@ private struct Pequeno: View {
     let sessao: Sessao
     let dia: DiaTreino
     var extras: [Sessao] = []
+    var volume: VolumeSemana? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -131,6 +132,7 @@ private struct Pequeno: View {
                     .foregroundStyle(extra.tipo.cor)
                     .padding(.top, 2)
             }
+            if let volume { LinhaSemana(volume: volume).padding(.top, 6) }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.6)
@@ -144,8 +146,16 @@ private struct Medio: View {
     let extras: [Sessao]
     let seguinte: Sessao?
     let agora: Date
+    let volume: VolumeSemana?
 
     var body: some View {
+        VStack(spacing: 8) {
+            treinos
+            if let volume { LinhaSemana(volume: volume, larga: true) }
+        }
+    }
+
+    private var treinos: some View {
         HStack(spacing: 16) {
             Pequeno(sessao: sessao, dia: dia, extras: extras)
                 .frame(maxWidth: 135)
@@ -160,7 +170,7 @@ private struct Medio: View {
                         Text(trabalho).font(.caption).monospacedDigit().foregroundStyle(Tema.textoSuave)
                     }
                     Spacer(minLength: 2)
-                    GraficoEstrutura(sessao: sessao, altura: 38)
+                    GraficoEstrutura(sessao: sessao, altura: volume == nil ? 38 : 28)
                 }
                 Spacer(minLength: 2)
                 if let seguinte {
@@ -176,6 +186,56 @@ private struct Medio: View {
             .minimumScaleFactor(0.75)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// Km corridos na semana, de quanto estava planejado.
+private struct LinhaSemana: View {
+    let volume: VolumeSemana
+    /// tudo numa linha só (widget médio); senão a barra fica embaixo do texto
+    var larga = false
+
+    private static func km(_ v: Double) -> String {
+        String(format: "%.1f", v).replacingOccurrences(of: ".", with: ",").replacingOccurrences(of: ",0", with: "")
+    }
+
+    private var texto: Text {
+        let feito = Text(Self.km(volume.feitoKm)).foregroundStyle(Tema.texto).fontWeight(.bold)
+        return volume.planejadoKm > 0 ? Text("\(feito) de \(Self.km(volume.planejadoKm)) km") : Text("\(feito) km")
+    }
+
+    private var barra: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Tema.aqua.opacity(0.2))
+                Capsule().fill(Tema.aqua).frame(width: g.size.width * min(1, volume.feitoKm / max(volume.planejadoKm, 0.1)))
+            }
+        }
+        .frame(height: 5)
+    }
+
+    var body: some View {
+        Group {
+            if larga {
+                HStack(spacing: 8) {
+                    Text("Semana")
+                    if volume.planejadoKm > 0 { barra } else { Spacer(minLength: 0) }
+                    texto.layoutPriority(1)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 4) { Text("Semana"); Spacer(minLength: 0); texto }
+                    if volume.planejadoKm > 0 { barra }
+                }
+            }
+        }
+        .font(.caption2.weight(.medium))
+        .monospacedDigit()
+        .foregroundStyle(Tema.textoSuave)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Na semana: \(Self.km(volume.feitoKm))" + (volume.planejadoKm > 0 ? " de \(Self.km(volume.planejadoKm))" : "") + " quilômetros")
     }
 }
 
@@ -228,6 +288,7 @@ private struct Circular: View {
 private struct Vazio: View {
     let icone: String
     let texto: String
+    var volume: VolumeSemana? = nil
     @Environment(\.widgetFamily) private var familia
 
     var body: some View {
@@ -246,6 +307,7 @@ private struct Vazio: View {
                 IconeTreino(simbolo: icone, cor: Tema.aqua, tamanho: 34)
                 Spacer(minLength: 0)
                 Text(texto).font(.subheadline.weight(.semibold)).foregroundStyle(Tema.texto)
+                if let volume { LinhaSemana(volume: volume, larga: familia == .systemMedium) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
