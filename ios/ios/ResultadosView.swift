@@ -103,18 +103,23 @@ extension Servidor {
 @MainActor
 final class ResultadosStore {
     private(set) var recordes: [RecordePessoal] = []
+    /// melhores dos últimos 12 meses; nil enquanto o site não mandar
+    private(set) var recordesAno: [RecordePessoal]?
     private(set) var erroRecordes: String?
     private static let arquivoRecordes = URL.cachesDirectory.appending(path: "recordes.json")
 
     func carregarRecordes() async {
-        struct Resposta: Decodable { var recordes: [RecordePessoal] }
+        struct Resposta: Decodable { var recordes: [RecordePessoal]; var recordesAno: [RecordePessoal]? }
         // mostra na hora os últimos baixados e atualiza por trás
         if recordes.isEmpty, let d = try? Data(contentsOf: Self.arquivoRecordes), let r = try? JSONDecoder().decode(Resposta.self, from: d) {
             recordes = r.recordes
+            recordesAno = r.recordesAno
         }
         do {
             let d = try await Servidor.buscarRecordes()
-            recordes = try JSONDecoder().decode(Resposta.self, from: d).recordes
+            let r = try JSONDecoder().decode(Resposta.self, from: d)
+            recordes = r.recordes
+            recordesAno = r.recordesAno
             try? d.write(to: Self.arquivoRecordes)
             erroRecordes = nil
         } catch {
@@ -258,6 +263,8 @@ struct ResultadosView: View {
     @State private var store = ResultadosStore()
     /// painel à mostra: 0 = totais do período, 1 = recordes pessoais
     @State private var painel: Int? = 0
+    /// recordes: de sempre ou só dos últimos 12 meses
+    @AppStorage("recordesDoAno") private var recordesDoAno = false
     @Environment(\.scenePhase) private var fase
     var saude: SaudeSync
     var ajustes: () -> Void
@@ -411,12 +418,29 @@ struct ResultadosView: View {
 
     private var recordes: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("RECORDES PESSOAIS").font(.caption.weight(.heavy)).tracking(0.8).foregroundStyle(Color.white.opacity(0.6))
+            HStack {
+                Text("RECORDES").font(.caption.weight(.heavy)).tracking(0.8).foregroundStyle(Color.white.opacity(0.6))
+                Spacer()
+                if store.recordesAno != nil {
+                    HStack(spacing: 2) {
+                        opcaoRecordes("Sempre", doAno: false)
+                        opcaoRecordes("12 meses", doAno: true)
+                    }
+                    .padding(3)
+                    .background(Color.white.opacity(0.10), in: Capsule())
+                }
+            }
             if store.recordes.isEmpty {
                 Text(store.erroRecordes ?? "Carregando…").font(.footnote).foregroundStyle(Color.white.opacity(0.65))
             } else {
                 LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 14) {
-                    ForEach(store.recordes) { CelulaRecorde(recorde: $0) }
+                    ForEach(store.recordes) { r in
+                        if recordesDoAno, let ano = store.recordesAno {
+                            CelulaRecorde(recorde: r, doAno: .some(ano.first { $0.chave == r.chave }))
+                        } else {
+                            CelulaRecorde(recorde: r)
+                        }
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -424,6 +448,22 @@ struct ResultadosView: View {
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Self.fundoPainel, in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private func opcaoRecordes(_ texto: String, doAno: Bool) -> some View {
+        let ativa = recordesDoAno == doAno
+        return Button { withAnimation(.snappy) { recordesDoAno = doAno } } label: {
+            Text(texto)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(ativa ? Tema.texto : Color.white.opacity(0.75))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(ativa ? Color.white : .clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(doAno ? "Melhores dos últimos 12 meses" : "Recordes de sempre")
+        .accessibilityAddTraits(ativa ? .isSelected : [])
     }
 
     private static let fundoPainel = LinearGradient(
@@ -667,8 +707,21 @@ struct TotalColorido: View {
 }
 
 /// Um recorde no painel: distância, tempo, pace e o dia.
-private struct CelulaRecorde: View {
+/// Com `doAno`, mostra o melhor dos últimos 12 meses e quanto falta para o recorde (por dentro nil = não correu a distância).
+struct CelulaRecorde: View {
     let recorde: RecordePessoal
+    var doAno: RecordePessoal?? = nil
+
+    private let suave = Color.white.opacity(0.65)
+    private var mostrado: RecordePessoal? {
+        if let doAno { doAno } else { recorde }
+    }
+
+    private var diferenca: String {
+        guard let m = mostrado else { return "recorde \(formatarDuracao(recorde.tempoSeg))" }
+        let d = m.tempoSeg - recorde.tempoSeg
+        return d <= 0 ? "é o seu recorde" : "+\(formatarDuracao(d)) do recorde"
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -677,11 +730,15 @@ private struct CelulaRecorde: View {
                 .foregroundStyle(.white)
                 .frame(width: 36, height: 36)
                 .background(recorde.cor, in: Circle())
+                .opacity(mostrado == nil ? 0.45 : 1)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(recorde.titulo).font(.caption.weight(.medium)).foregroundStyle(Color.white.opacity(0.65))
-                Text(formatarDuracao(recorde.tempoSeg)).font(.title3.weight(.heavy)).foregroundStyle(.white)
-                Text("\(formatarPace(recorde.paceSeg))/km · \(recorde.mesAno)").font(.caption2.weight(.medium)).foregroundStyle(Color.white.opacity(0.65))
+                Text(recorde.titulo).font(.caption.weight(.medium)).foregroundStyle(suave)
+                Text(mostrado.map { formatarDuracao($0.tempoSeg) } ?? "—").font(.title3.weight(.heavy)).foregroundStyle(.white)
+                Text(mostrado.map { "\(formatarPace($0.paceSeg))/km · \($0.mesAno)" } ?? "nenhuma no período").font(.caption2.weight(.medium)).foregroundStyle(suave)
+                if doAno != nil {
+                    Text(diferenca).font(.caption2.weight(.semibold)).foregroundStyle(Tema.lima)
+                }
             }
             .lineLimit(1)
             .minimumScaleFactor(0.7)
@@ -801,6 +858,7 @@ struct ResultadoCorridaView: View {
     @State private var editando = false
     @State private var resultado: ResultadoCorrida?
     @State private var payload: TreinoSaudePayload?
+    @State private var radar: RadarCorrida?
     @State private var erro: String?
     @State private var analisando = false
     @State private var avisoIA: String?
@@ -811,7 +869,7 @@ struct ResultadoCorridaView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let r = resultado {
-                    ConteudoResultado(r: r, nomeExibido: marca?.nome ?? (marca?.prova == true ? resumo.nome : nil), tituloReplay: resumo.nome, icone: resumo.icone ?? "figure.run", selo: marca?.prova == true ? marca?.rotulo(distanciaMedidaM: r.distanciaM) : nil, aoAnalisar: r.analise == nil && Servidor.configurado && resumo.ehCorrida ? { Task { await analisar() } } : nil, analisando: analisando, avisoIA: avisoIA, chaveFotos: chaveFotos)
+                    ConteudoResultado(r: r, nomeExibido: marca?.nome ?? (marca?.prova == true ? resumo.nome : nil), tituloReplay: resumo.nome, icone: resumo.icone ?? "figure.run", selo: marca?.prova == true ? marca?.rotulo(distanciaMedidaM: r.distanciaM) : nil, aoAnalisar: r.analise == nil && Servidor.configurado && resumo.ehCorrida ? { Task { await analisar() } } : nil, analisando: analisando, avisoIA: avisoIA, chaveFotos: chaveFotos, radar: radar)
                 } else if let erro {
                     Label(erro, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.orange).font(.footnote)
                 } else {
@@ -853,6 +911,13 @@ struct ResultadoCorridaView: View {
             var r = ConstrutorResultado.montar(payload: p, fcMaxima: await saude.fcMaximaReferencia())
             r.nome = resumo.nome
             resultado = r
+            if resumo.ehCorrida, p.distanciaM ?? 0 >= 1000 {
+                radar = RadarCorrida(
+                    corrida: MedidasCorrida(distanciaM: p.distanciaM ?? 0, tempoSeg: p.duracaoSeg, fcMedia: p.fcMedia,
+                                            potenciaW: p.potenciaMediaW, cadencia: p.cadenciaMedia),
+                    outras: await saude.corridasAnteriores(a: p.inicio)
+                )
+            }
         } catch {
             erro = error.localizedDescription
             return
@@ -928,6 +993,7 @@ private struct ConteudoResultado: View {
     var analisando = false
     var avisoIA: String?
     var chaveFotos: String? = nil
+    var radar: RadarCorrida? = nil
 
     var body: some View {
         cabecalho
@@ -937,6 +1003,7 @@ private struct ConteudoResultado: View {
         }
         if let chaveFotos, Servidor.configurado { BlocoFotos(chave: chaveFotos) }
         if let c = r.comparacao, let p = r.planejado { BlocoComparacao(comparacao: c, planejado: p) }
+        if let radar { BlocoRadar(radar: radar) }
         if r.serie.count > 10 { BlocoGraficos(serie: r.serie) }
         BlocoZonas(zonas: r.zonas)
         if r.splits.count >= 2 || r.voltas.count > 1 { BlocoSplits(splits: r.splits, voltas: r.voltas, serie: r.serie) }

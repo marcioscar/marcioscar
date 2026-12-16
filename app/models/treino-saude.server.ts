@@ -321,7 +321,7 @@ export type CorridaRelogio = {
 	}[]
 }
 
-function nomeDaCorrida(inicio: Date): string {
+export function nomeDaCorrida(inicio: Date): string {
 	const hora = Number(inicio.toLocaleString('pt-BR', { hour: 'numeric', hour12: false, timeZone: 'America/Sao_Paulo' }))
 	return hora < 12 ? 'Corrida matinal' : hora < 18 ? 'Corrida da tarde' : 'Corrida noturna'
 }

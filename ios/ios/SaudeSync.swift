@@ -496,6 +496,30 @@ extension SaudeSync {
         }
     }
 
+    /// Corridas (de 1 km para cima) dos 12 meses antes de `data`, para o radar do resultado.
+    func corridasAnteriores(a data: Date) async -> [MedidasCorrida] {
+        guard let de = Calendar.current.date(byAdding: .year, value: -1, to: data) else { return [] }
+        let periodo = HKQuery.predicateForSamples(withStart: de, end: data, options: [.strictStartDate, .strictEndDate])
+        let corrida = HKQuery.predicateForWorkouts(with: .running)
+        let descritor = HKSampleQueryDescriptor(
+            predicates: [.workout(NSCompoundPredicate(andPredicateWithSubpredicates: [periodo, corrida]))],
+            sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)]
+        )
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        return ((try? await descritor.result(for: healthStore)) ?? []).compactMap { w in
+            let metros = w.statistics(for: HKQuantityType(.distanceWalkingRunning))?.sumQuantity()?.doubleValue(for: .meter()) ?? 0
+            guard metros >= 1000, w.duration > 0 else { return nil }
+            let passos = w.statistics(for: HKQuantityType(.stepCount))?.sumQuantity()?.doubleValue(for: .count())
+            return MedidasCorrida(
+                distanciaM: metros,
+                tempoSeg: w.duration,
+                fcMedia: w.statistics(for: HKQuantityType(.heartRate))?.averageQuantity()?.doubleValue(for: bpm),
+                potenciaW: w.statistics(for: HKQuantityType(.runningPower))?.averageQuantity()?.doubleValue(for: .watt()),
+                cadencia: passos.map { $0 / (w.duration / 60) }
+            )
+        }
+    }
+
     /// Traçado reduzido (até ~70 pontos) para a miniatura da lista; guarda em cache.
     func miniatura(id: String) async -> [CLLocationCoordinate2D] {
         if let pronto = miniaturas[id] { return pronto }
