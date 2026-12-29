@@ -11,6 +11,8 @@ import { Button } from "~/components/ui/button";
 import { CorridaPaceDesnivelChart } from "~/components/corridas/corrida-pace-desnivel-chart";
 import { CorridaMetricasRelogio } from "~/components/corridas/corrida-metricas-relogio";
 import { GraficosCorrida } from "~/components/corridas/graficos-corrida";
+import { TenisDaCorrida } from "~/components/corridas/tenis-da-corrida";
+import { obterTenisDaCorrida } from "~/models/tenis.server";
 import { TempoPorZona } from "~/components/corridas/tempo-por-zona";
 import { obterFcMaximaReferencia } from "~/models/corrida-dashboard.server";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -93,6 +95,7 @@ export async function loader({ params }: Route.LoaderArgs) {
 			analisadaEm: corrida.analisadaEm ? corrida.analisadaEm.toISOString() : null,
 		},
 		saude,
+		tenis: await obterTenisDaCorrida(`strava-${stravaId}`),
 		fcMaximaReferencia,
 		mapboxToken: getMapboxToken(),
 		provaAtivaInfo: provaAtiva
@@ -144,7 +147,7 @@ const MAPA_PLACEHOLDER =
 	"flex h-[280px] w-full items-center justify-center rounded-md border text-sm text-muted-foreground sm:h-[360px] lg:h-[420px]";
 
 export default function CorridaDetalhe({ loaderData }: Route.ComponentProps) {
-	const { corrida, provaAtivaInfo, mapboxToken, saude, fcMaximaReferencia } = loaderData;
+	const { corrida, provaAtivaInfo, mapboxToken, saude, fcMaximaReferencia, tenis } = loaderData;
 	const [montado, setMontado] = React.useState(false);
 	React.useEffect(() => setMontado(true), []);
 
@@ -280,6 +283,8 @@ export default function CorridaDetalhe({ loaderData }: Route.ComponentProps) {
 					</div>
 				))}
 			</div>
+
+			<TenisDaCorrida dados={tenis} />
 
 			{/* APPLE WATCH (app Saúde) */}
 			{saude && <CorridaMetricasRelogio metricas={saude} detalhe={rotaDetalhada} distanciaMetros={corrida.distanciaMetros} />}

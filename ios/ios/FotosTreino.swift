@@ -154,6 +154,21 @@ final class FotosStore {
         return falhas > 0 ? "\(falhas) de \(itens.count) não foram enviadas. \(motivo ?? "")" : nil
     }
 
+    /// Guarda a única foto da chave (medalha): envia a nova e só depois apaga a anterior.
+    func guardarUnica(_ jpeg: Data, chave: String) async -> String? {
+        let anteriores = fotos(chave)
+        do {
+            let f = try await Servidor.enviarFotoTreino(chave: chave, jpeg: jpeg, tiradaEm: nil)
+            gravar(jpeg, nome: f.id)
+            porChave[chave] = anteriores + [f]
+        } catch {
+            return error.localizedDescription
+        }
+        // se alguma não sair agora, a mais nova continua sendo a mostrada
+        for velha in anteriores { _ = await apagar(velha) }
+        return nil
+    }
+
     func apagar(_ f: FotoTreino) async -> String? {
         do {
             try await Servidor.apagarFotoTreino(id: f.id)

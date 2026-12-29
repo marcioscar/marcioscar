@@ -265,6 +265,11 @@ struct ResultadosView: View {
     @State private var painel: Int? = 0
     /// recordes: de sempre ou só dos últimos 12 meses
     @AppStorage("recordesDoAno") private var recordesDoAno = false
+    #if DEBUG
+    @State private var mostrarTenis = CommandLine.arguments.contains("-tenis")
+    #else
+    @State private var mostrarTenis = false
+    #endif
     @Environment(\.scenePhase) private var fase
     var saude: SaudeSync
     var ajustes: () -> Void
@@ -277,6 +282,15 @@ struct ResultadosView: View {
                         Text("Resultados").font(.system(size: 40, weight: .heavy)).foregroundStyle(Tema.texto)
                     }
                     Spacer()
+                    Button { mostrarTenis = true } label: {
+                        Image(systemName: "shoe")
+                            .font(.title3)
+                            .foregroundStyle(Tema.texto)
+                            .frame(width: 46, height: 46)
+                            .background(Tema.cartao, in: Circle())
+                            .overlay(Circle().stroke(Tema.linha, lineWidth: 1))
+                    }
+                    .accessibilityLabel("Tênis")
                     Button(action: ajustes) {
                         Image(systemName: "gearshape")
                             .font(.title3)
@@ -328,6 +342,7 @@ struct ResultadosView: View {
             await store.carregarRecordes()
         }
         .task { await store.carregarRecordes() }
+        .sheet(isPresented: $mostrarTenis) { TenisView() }
         #if DEBUG
         .task {
             guard CommandLine.arguments.contains("-recordes") else { return }
@@ -869,7 +884,7 @@ struct ResultadoCorridaView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let r = resultado {
-                    ConteudoResultado(r: r, nomeExibido: marca?.nome ?? (marca?.prova == true ? resumo.nome : nil), tituloReplay: resumo.nome, icone: resumo.icone ?? "figure.run", selo: marca?.prova == true ? marca?.rotulo(distanciaMedidaM: r.distanciaM) : nil, aoAnalisar: r.analise == nil && Servidor.configurado && resumo.ehCorrida ? { Task { await analisar() } } : nil, analisando: analisando, avisoIA: avisoIA, chaveFotos: chaveFotos, radar: radar)
+                    ConteudoResultado(r: r, nomeExibido: marca?.nome ?? (marca?.prova == true ? resumo.nome : nil), tituloReplay: resumo.nome, icone: resumo.icone ?? "figure.run", selo: marca?.prova == true ? marca?.rotulo(distanciaMedidaM: r.distanciaM) : nil, aoAnalisar: r.analise == nil && Servidor.configurado && resumo.ehCorrida ? { Task { await analisar() } } : nil, analisando: analisando, avisoIA: avisoIA, chaveFotos: chaveFotos, radar: radar, corridaDoTenis: resumo.ehCorrida ? resumo : nil)
                 } else if let erro {
                     Label(erro, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.orange).font(.footnote)
                 } else {
@@ -994,9 +1009,12 @@ private struct ConteudoResultado: View {
     var avisoIA: String?
     var chaveFotos: String? = nil
     var radar: RadarCorrida? = nil
+    /// preenchido só em corridas: mostra e deixa trocar o tênis
+    var corridaDoTenis: ResumoCorrida? = nil
 
     var body: some View {
         cabecalho
+        if let corridaDoTenis, Servidor.configurado { BlocoTenis(resumo: corridaDoTenis) }
         if r.polyline != nil {
             MapaRota(r: r)
             if r.distanciaM > 200, r.tempoSeg > 60 { BotaoReplay(r: r, titulo: nomeExibido ?? tituloReplay ?? r.nome, icone: icone, chaveFotos: chaveFotos ?? r.id) }

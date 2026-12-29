@@ -20,6 +20,7 @@ struct MaratonaDetalheView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 topo
+                BlocoMedalha(m: m, store: store)
                 if coords.count > 1 {
                     mapa
                     Button { if let colorida { replay = CorridaReplay(m: m, coords: coords, rota: rota, colorida: colorida) } } label: { Label("Reviver a prova no mapa", systemImage: "figure.run") }

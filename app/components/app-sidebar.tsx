@@ -5,6 +5,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
 	Home01Icon,
 	WorkoutRunIcon,
+	RunningShoesIcon,
 	Analytics01Icon,
 	Invoice01Icon,
 	Books02Icon,
@@ -50,6 +51,7 @@ export const navGroups: NavGroup[] = [
 			{ title: "Treinos", href: "/treinos", icon: Calendar03Icon },
 			{ title: "Plano de prova", href: "/treinamento", icon: Target01Icon },
 			{ title: "VPONTO e zonas", href: "/vpontos", icon: Analytics01Icon },
+			{ title: "Tênis", href: "/tenis", icon: RunningShoesIcon },
 		],
 	},
 	{

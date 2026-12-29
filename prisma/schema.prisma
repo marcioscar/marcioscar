@@ -277,3 +277,30 @@ model ConfigSugestao {
     fase      String
     updatedAt DateTime @updatedAt
 }
+
+/// Tênis de corrida. Os km das corridas não ficam gravados: são somados na leitura (app/lib/tenis.ts).
+model Tenis {
+    id           String    @id @default(auto()) @map("_id") @db.ObjectId
+    nome         String
+    /// km que o tênis já tinha quando foi cadastrado
+    kmInicial    Float     @default(0)
+    aposentadoEm DateTime?
+    createdAt    DateTime  @default(now())
+    updatedAt    DateTime  @updatedAt
+}
+
+/// Histórico do tênis padrão: vale o registro mais recente com `desde` até a hora da corrida.
+/// Assim, trocar o padrão não muda as corridas antigas. `tenisId` nulo = sem padrão a partir dali.
+model TenisPadrao {
+    id      String   @id @default(auto()) @map("_id") @db.ObjectId
+    tenisId String?  @db.ObjectId
+    desde   DateTime
+}
+
+/// Tênis escolhido à mão para uma corrida (vale mais que o padrão).
+/// `chave` = healthId do treino ou "strava-<id>"; `tenisId` nulo = corrida sem tênis.
+model CorridaTenis {
+    chave     String   @id @map("_id")
+    tenisId   String?  @db.ObjectId
+    updatedAt DateTime @updatedAt
+}

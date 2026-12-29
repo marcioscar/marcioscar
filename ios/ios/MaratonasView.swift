@@ -38,6 +38,7 @@ struct MaratonasView: View {
                             selecionada = m.id
                             passaporte = m
                         }
+                        QuadroMedalhas(store: store) { detalhe = $0 }
                         BlocoMeta(p: p, melhor: melhor)
                         GraficoTempos(store: store, abrir: { detalhe = $0 })
                         BlocoRecordes(store: store, abrir: { detalhe = $0 })

@@ -8,6 +8,8 @@ import { buscarTreinoSaudePorId, paraCorridaRelogio, planejadoDoDia } from "~/mo
 import { compararKmComPlano, compararPlanoExecutado, resumirComparacao, textoPrescrito } from "~/lib/treino-manual";
 import { ComparacaoPace } from "~/components/corridas/comparacao-pace";
 import { GraficosCorrida } from "~/components/corridas/graficos-corrida";
+import { TenisDaCorrida } from "~/components/corridas/tenis-da-corrida";
+import { obterTenisDaCorrida } from "~/models/tenis.server";
 import { TempoPorZona } from "~/components/corridas/tempo-por-zona";
 import { obterFcMaximaReferencia } from "~/models/corrida-dashboard.server";
 import { Button } from "~/components/ui/button";
@@ -88,6 +90,7 @@ export async function loader({ params }: Route.LoaderArgs) {
 		analise: (t.analise as AnaliseResult | null) ?? null,
 		analisadaEm: t.analisadaEm ? t.analisadaEm.toISOString() : null,
 		healthId: t.healthId,
+		tenis: t.tipo === "corrida" ? await obterTenisDaCorrida(t.healthId) : null,
 		fcMaximaReferencia,
 		detalhe: t.polyline
 			? ({ polyline: t.polyline, ...((t.rota as Record<string, number[]> | null) ?? {}) } as RotaDetalhada)
@@ -98,7 +101,7 @@ export async function loader({ params }: Route.LoaderArgs) {
 }
 
 export default function CorridaRelogioDetalhe({ loaderData }: Route.ComponentProps) {
-	const { corrida, saude, mapboxToken, analise, analisadaEm, healthId, planejado, detalhe, comparacao, fcMaximaReferencia } = loaderData;
+	const { corrida, saude, mapboxToken, analise, analisadaEm, healthId, planejado, detalhe, comparacao, fcMaximaReferencia, tenis } = loaderData;
 	const [montado, setMontado] = React.useState(false);
 	React.useEffect(() => setMontado(true), []);
 
@@ -137,6 +140,8 @@ export default function CorridaRelogioDetalhe({ loaderData }: Route.ComponentPro
 					</div>
 				))}
 			</div>
+
+			{tenis && <TenisDaCorrida dados={tenis} />}
 
 			{planejado && (
 				<div className="rounded-2xl border border-paleta-6/20 bg-paleta-6/5 px-4 py-3">
