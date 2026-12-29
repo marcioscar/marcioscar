@@ -5,6 +5,8 @@ import {
 	listarMaratonasParaGraficoBarras,
 } from "~/models/corridas.server";
 import { ExploradorMaratonas } from "~/components/maratonas/maratonas-explorador";
+import { QuadroMedalhas } from "~/components/maratonas/quadro-medalhas";
+import { medalhasPorStravaId } from "~/models/treino-foto.server";
 import { getMapboxToken } from "~/lib/mapbox.server";
 import { formatarData, formatarPace, formatarTempo } from "~/lib/formatar-corrida";
 import { LOCAIS_MARATONAS } from "~/lib/maratonas-locais";
@@ -26,12 +28,13 @@ export function meta({}: Route.MetaArgs) {
 }
 
 export async function loader({}: Route.LoaderArgs) {
-	const [maratonas, maratonasGraficoBarras] = await Promise.all([
+	const [maratonas, maratonasGraficoBarras, medalhas] = await Promise.all([
 		listarMaratonas(),
 		listarMaratonasParaGraficoBarras(15),
+		medalhasPorStravaId(),
 	]);
 
-	return { maratonas, maratonasGraficoBarras, mapboxToken: getMapboxToken() };
+	return { maratonas, maratonasGraficoBarras, medalhas, mapboxToken: getMapboxToken() };
 }
 
 function Tile({
@@ -53,7 +56,7 @@ function Tile({
 }
 
 export default function Maratonas() {
-	const { maratonas, maratonasGraficoBarras, mapboxToken } = useLoaderData<typeof loader>();
+	const { maratonas, maratonasGraficoBarras, medalhas, mapboxToken } = useLoaderData<typeof loader>();
 
 	if (maratonas.length === 0) {
 		return (
@@ -107,6 +110,8 @@ export default function Maratonas() {
 				<h2 className='text-lg font-semibold'>Onde foram</h2>
 				<ExploradorMaratonas maratonas={maratonas} mapboxToken={mapboxToken} />
 			</section>
+
+			<QuadroMedalhas maratonas={maratonas} medalhas={medalhas} />
 
 			<div className='w-full min-w-0'>
 				<MaratonasBarrasChart maratonas={maratonasGraficoBarras} />

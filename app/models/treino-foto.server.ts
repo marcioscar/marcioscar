@@ -48,6 +48,26 @@ export async function listarFotos() {
 	return fotos.map(publica)
 }
 
+// ── Medalhas das maratonas (o app grava com a chave "medalha-strava-<id>") ──
+
+const PREFIXO_MEDALHA = 'medalha-'
+
+export async function ehMedalha(id: string): Promise<boolean> {
+	const f = await db.treinoFoto.findUnique({ where: { id }, select: { chave: true } })
+	return f?.chave.startsWith(PREFIXO_MEDALHA) ?? false
+}
+
+/** stravaId da maratona → id da foto da medalha (a mais nova, se houver mais de uma). */
+export async function medalhasPorStravaId(): Promise<Record<string, string>> {
+	const prefixo = `${PREFIXO_MEDALHA}strava-`
+	const fotos = await db.treinoFoto.findMany({
+		where: { chave: { startsWith: prefixo } },
+		orderBy: { createdAt: 'asc' },
+		select: { id: true, chave: true },
+	})
+	return Object.fromEntries(fotos.map(f => [f.chave.slice(prefixo.length), f.id]))
+}
+
 /** Só JPEG: é o que o app manda, já reduzido e sem EXIF. */
 function ehJpeg(b: Uint8Array) {
 	return b.length > 4 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff
