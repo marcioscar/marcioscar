@@ -1,5 +1,6 @@
 import CoreImage
 import CoreLocation
+import MapKit
 import PhotosUI
 import SwiftUI
 import Vision
@@ -19,7 +20,11 @@ extension FotosStore {
 /// As bordas ficam da mesma cor do cartaz, então a imagem se funde com ele sem emenda.
 enum RecorteMedalha {
     nonisolated static func recortar(_ dados: Data) -> Data? {
-        guard let original = UIImage(data: dados)?.cgImage else { return nil }
+        UIImage(data: dados)?.cgImage.flatMap(separar).flatMap(compor)
+    }
+
+    /// Só a medalha, com o resto transparente.
+    nonisolated static func separar(_ original: CGImage) -> UIImage? {
         let leitor = VNImageRequestHandler(cgImage: original)
         let pedido = VNGenerateForegroundInstanceMaskRequest()
         guard (try? leitor.perform([pedido])) != nil, let achado = pedido.results?.first, !achado.allInstances.isEmpty,
@@ -27,7 +32,38 @@ enum RecorteMedalha {
         else { return nil }
         let ci = CIImage(cvPixelBuffer: buffer)
         guard let recorte = CIContext().createCGImage(ci, from: ci.extent) else { return nil }
-        return compor(UIImage(cgImage: recorte))
+        return UIImage(cgImage: recorte)
+    }
+
+    /// A medalha guardada, solta do fundo escuro, para pôr sobre o mapa. Se for a foto inteira, volta como está.
+    nonisolated static func soltar(_ guardada: UIImage) -> UIImage {
+        guard let cg = guardada.cgImage, fundoEscuro(cg) else { return guardada }
+        return separar(cg) ?? esfumar(guardada)
+    }
+
+    /// Os quatro cantos têm a cor do cartaz? Então a medalha foi recortada pelo app.
+    private nonisolated static func fundoEscuro(_ cg: CGImage) -> Bool {
+        let w = CGFloat(cg.width), h = CGFloat(cg.height)
+        return [(0.02, 0.02), (0.96, 0.02), (0.02, 0.96), (0.96, 0.96)].allSatisfy { x, y in
+            guard let canto = cg.cropping(to: CGRect(x: w * x, y: h * y, width: max(1, w * 0.02), height: max(1, h * 0.02))) else { return false }
+            var px = [UInt8](repeating: 0, count: 4)
+            guard let c = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            c.draw(canto, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return abs(Int(px[0]) - 26) < 14 && abs(Int(px[1]) - 28) < 14 && abs(Int(px[2]) - 36) < 14
+        }
+    }
+
+    /// Reserva para quando o recorte falha: as bordas somem aos poucos no mapa.
+    private nonisolated static func esfumar(_ img: UIImage) -> UIImage {
+        UIGraphicsImageRenderer(size: img.size).image { ctx in
+            img.draw(at: .zero)
+            let cores = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor] as CFArray
+            guard let g = CGGradient(colorsSpace: nil, colors: cores, locations: [0, 0.7, 1]) else { return }
+            let c = CGPoint(x: img.size.width / 2, y: img.size.height / 2)
+            ctx.cgContext.setBlendMode(.destinationIn)
+            ctx.cgContext.drawRadialGradient(g, startCenter: c, startRadius: 0, endCenter: c, endRadius: img.size.width / 2, options: .drawsAfterEndLocation)
+        }
     }
 
     nonisolated static func compor(_ recorte: UIImage) -> Data? {
@@ -155,7 +191,7 @@ struct BlocoMedalha: View {
         aviso = nil
         defer { montando = false }
         guard let img = await fotos.imagem(foto, miniatura: false) else { aviso = "Não consegui baixar a medalha."; return }
-        cartaz = CartazPronto(m: m, medalha: img, rota: store.rotas[m.id] ?? [], recorde: store.melhor?.id == m.id, total: store.todas.count)
+        cartaz = await CartazPronto(m: m, medalha: img, rota: store.rotas[m.id] ?? [], recorde: store.melhor?.id == m.id)
         if cartaz == nil { aviso = "Não consegui montar o cartaz." }
     }
 }
@@ -230,6 +266,12 @@ struct CartazMedalha: View {
     let medalha: UIImage
     let rota: [CLLocationCoordinate2D]
     let recorde: Bool
+    /// com o mapa, `medalha` vem solta do fundo
+    var mapa: UIImage?
+
+    static let tamanho = CGSize(width: 360, height: 450)
+    /// onde o percurso cabe no mapa, entre o título e o tempo
+    static let areaDoMapa = CGRect(x: 30, y: 80, width: 300, height: 212)
 
     private var numeros: [(String, String)] {
         var n = [("PACE", "\(formatarPace(m.paceSeg))/km")]
@@ -239,6 +281,9 @@ struct CartazMedalha: View {
         n.append(("VPONTO", numeroBR(m.vponto)))
         return Array(n.prefix(4))
     }
+
+    /// no mapa o percurso já aparece inteiro
+    private var comTraco: Bool { rota.count > 1 && mapa == nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -252,24 +297,22 @@ struct CartazMedalha: View {
                 Text(m.bandeira).font(.system(size: 34))
             }
 
-            Image(uiImage: medalha).resizable().scaledToFill()
-                .frame(width: 224, height: 224)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
+            MedalhaNoCartaz(medalha: medalha, lado: 224, canto: 18, sobreMapa: mapa != nil)
                 .padding(.vertical, 6)
 
             HStack(alignment: .center, spacing: 14) {
-                if rota.count > 1 {
+                if comTraco {
                     TracoRota(pontos: rota).stroke(Tema.ouro, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                         .frame(width: 74, height: 62)
                 }
-                VStack(alignment: rota.count > 1 ? .leading : .center, spacing: 1) {
+                VStack(alignment: comTraco ? .leading : .center, spacing: 1) {
                     Text(recorde ? "\(m.numero)ª MARATONA · RECORDE PESSOAL" : "\(m.numero)ª MARATONA")
                         .font(.system(size: 9.5, weight: .bold)).tracking(0.8).foregroundStyle(.white.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.7)
                     Text(formatarDuracao(m.tempoSeg)).font(.system(size: 50, weight: .heavy)).monospacedDigit().foregroundStyle(Tema.ouro)
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: rota.count > 1 ? .leading : .center)
+            .frame(maxWidth: .infinity, alignment: comTraco ? .leading : .center)
 
             Spacer(minLength: 6)
             HStack(spacing: 0) {
@@ -286,8 +329,8 @@ struct CartazMedalha: View {
             .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.16)).frame(height: 1) }
         }
         .padding(22)
-        .frame(width: 360, height: 450)
-        .background(escuroProva)
+        .frame(width: Self.tamanho.width, height: Self.tamanho.height)
+        .background { FundoDoCartaz(mapa: mapa, claroDe: 0.24, claroAte: 0.60) }
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tema.ouro.opacity(0.55), lineWidth: 1).padding(9))
         .environment(\.dynamicTypeSize, .large)
     }
@@ -301,21 +344,25 @@ struct FundoMedalha: View {
     let rota: [CLLocationCoordinate2D]
     let recorde: Bool
     let tela: CGSize
+    var mapa: UIImage?
+
+    static func areaDoMapa(_ t: CGSize) -> CGRect {
+        CGRect(x: t.width * 0.09, y: t.height * 0.34, width: t.width * 0.82, height: t.height * 0.335)
+    }
+    private var comTraco: Bool { rota.count > 1 && mapa == nil }
 
     var body: some View {
         let k = tela.width / 393 // desenhado sobre uma tela de 393 pontos
         let lado = min(300 * k, tela.height * 0.36)
         VStack(spacing: 0) {
             Color.clear.frame(height: tela.height * 0.33)
-            Image(uiImage: medalha).resizable().scaledToFill()
-                .frame(width: lado, height: lado)
-                .clipShape(RoundedRectangle(cornerRadius: 24 * k))
+            MedalhaNoCartaz(medalha: medalha, lado: lado, canto: 24 * k, sobreMapa: mapa != nil)
             HStack(spacing: 16 * k) {
-                if rota.count > 1 {
+                if comTraco {
                     TracoRota(pontos: rota).stroke(Tema.ouro, style: StrokeStyle(lineWidth: 2 * k, lineCap: .round, lineJoin: .round))
                         .frame(width: 58 * k, height: 58 * k)
                 }
-                VStack(alignment: rota.count > 1 ? .leading : .center, spacing: 0) {
+                VStack(alignment: comTraco ? .leading : .center, spacing: 0) {
                     Text(m.rotulo).font(.system(size: 17 * k, weight: .bold)).foregroundStyle(.white)
                     Text(formatarDuracao(m.tempoSeg)).font(.system(size: 46 * k, weight: .heavy)).monospacedDigit().foregroundStyle(Tema.ouro)
                     if recorde {
@@ -329,8 +376,89 @@ struct FundoMedalha: View {
             Spacer(minLength: 0)
         }
         .frame(width: tela.width, height: tela.height)
-        .background(escuroProva)
+        .background { FundoDoCartaz(mapa: mapa, claroDe: 0.33, claroAte: 0.66) }
         .environment(\.dynamicTypeSize, .large)
+    }
+}
+
+private struct MedalhaNoCartaz: View {
+    let medalha: UIImage
+    let lado: CGFloat
+    let canto: CGFloat
+    let sobreMapa: Bool
+
+    var body: some View {
+        let quadrada = abs(medalha.size.width - medalha.size.height) < 2
+        if sobreMapa && !quadrada {
+            Image(uiImage: medalha).resizable().scaledToFit()
+                .frame(width: lado, height: lado * 0.8)
+                .shadow(color: .black.opacity(0.75), radius: lado * 0.05, y: lado * 0.02)
+                .frame(height: lado)
+        } else {
+            Image(uiImage: medalha).resizable().scaledToFill()
+                .frame(width: lado, height: lado)
+                .clipShape(RoundedRectangle(cornerRadius: canto))
+        }
+    }
+}
+
+/// O escuro das provas ou o mapa, que escurece onde ficam os textos (as frações são da altura).
+private struct FundoDoCartaz: View {
+    let mapa: UIImage?
+    let claroDe: CGFloat
+    let claroAte: CGFloat
+
+    var body: some View {
+        if let mapa {
+            Image(uiImage: mapa).resizable().scaledToFill().overlay {
+                LinearGradient(stops: [
+                    .init(color: escuroProva.opacity(0.88), location: 0),
+                    .init(color: escuroProva.opacity(0.12), location: claroDe),
+                    .init(color: escuroProva.opacity(0.12), location: claroAte),
+                    .init(color: escuroProva.opacity(0.92), location: min(1, claroAte + 0.14)),
+                    .init(color: escuroProva.opacity(0.95), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
+        } else {
+            escuroProva
+        }
+    }
+}
+
+/// O mapa escuro da cidade com o percurso em dourado, que cabe inteiro em `area`.
+enum MapaDaProva {
+    static func desenhar(_ rota: [CLLocationCoordinate2D], tamanho: CGSize, area: CGRect, escala: CGFloat) async -> UIImage? {
+        guard rota.count > 1 else { return nil }
+        let caixa = MKPolyline(coordinates: rota, count: rota.count).boundingMapRect
+        let porPonto = max(caixa.width / area.width, caixa.height / area.height)
+        guard porPonto > 0 else { return nil }
+        let o = MKMapSnapshotter.Options()
+        o.mapRect = MKMapRect(x: caixa.midX - area.midX * porPonto, y: caixa.midY - area.midY * porPonto,
+                              width: tamanho.width * porPonto, height: tamanho.height * porPonto)
+        o.size = tamanho
+        o.traitCollection = UITraitCollection { $0.userInterfaceStyle = .dark; $0.displayScale = escala }
+        let estilo = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+        estilo.pointOfInterestFilter = .excludingAll
+        o.preferredConfiguration = estilo
+        guard let foto = try? await MKMapSnapshotter(options: o).start() else { return nil }
+
+        let formato = UIGraphicsImageRendererFormat()
+        formato.scale = escala
+        formato.opaque = true
+        return UIGraphicsImageRenderer(size: tamanho, format: formato).image { _ in
+            foto.image.draw(in: CGRect(origin: .zero, size: tamanho))
+            let linha = UIBezierPath()
+            for (i, c) in rota.enumerated() { i == 0 ? linha.move(to: foto.point(for: c)) : linha.addLine(to: foto.point(for: c)) }
+            linha.lineJoinStyle = .round
+            linha.lineCapStyle = .round
+            let k = tamanho.width / 393
+            UIColor.black.withAlphaComponent(0.55).setStroke()
+            linha.lineWidth = 8 * k
+            linha.stroke()
+            UIColor(Tema.ouro).setStroke()
+            linha.lineWidth = 4 * k
+            linha.stroke()
+        }
     }
 }
 
@@ -369,20 +497,44 @@ struct ImagemPronta {
 }
 
 struct CartazPronto: Identifiable {
-    let id = UUID()
-    let cartaz: ImagemPronta
-    let fundo: ImagemPronta
+    struct Par {
+        let cartaz: ImagemPronta
+        let fundo: ImagemPronta
+    }
 
-    init?(m: Maratona, medalha: UIImage, rota: [CLLocationCoordinate2D], recorde: Bool, total: Int) {
+    let id = UUID()
+    let dourado: Par
+    /// nil nas provas sem percurso ou quando o mapa não carregou
+    let mapa: Par?
+    let temPercurso: Bool
+
+    init?(m: Maratona, medalha: UIImage, rota: [CLLocationCoordinate2D], recorde: Bool) async {
         let tela = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
         let pixels = tela?.nativeBounds.size ?? CGSize(width: 1179, height: 2556)
         let escala = tela?.nativeScale ?? 3
         let pontos = CGSize(width: pixels.width / escala, height: pixels.height / escala)
-        guard let cartaz = ImagemPronta(CartazMedalha(m: m, medalha: medalha, rota: rota, recorde: recorde), escala: 3, nome: "Medalha \(m.rotulo)"),
-              let fundo = ImagemPronta(FundoMedalha(m: m, medalha: medalha, rota: rota, recorde: recorde, tela: pontos), escala: escala, nome: "Fundo \(m.rotulo)")
-        else { return nil }
-        self.cartaz = cartaz
-        self.fundo = fundo
+
+        func par(_ medalha: UIImage, _ mapaCartaz: UIImage?, _ mapaFundo: UIImage?) -> Par? {
+            let sufixo = mapaCartaz == nil ? "" : " mapa"
+            guard let c = ImagemPronta(CartazMedalha(m: m, medalha: medalha, rota: rota, recorde: recorde, mapa: mapaCartaz),
+                                       escala: 3, nome: "Medalha \(m.rotulo)\(sufixo)"),
+                  let f = ImagemPronta(FundoMedalha(m: m, medalha: medalha, rota: rota, recorde: recorde, tela: pontos, mapa: mapaFundo),
+                                       escala: escala, nome: "Fundo \(m.rotulo)\(sufixo)")
+            else { return nil }
+            return Par(cartaz: c, fundo: f)
+        }
+
+        guard let dourado = par(medalha, nil, nil) else { return nil }
+        self.dourado = dourado
+        temPercurso = rota.count > 1
+        async let a = MapaDaProva.desenhar(rota, tamanho: CartazMedalha.tamanho, area: CartazMedalha.areaDoMapa, escala: 3)
+        async let b = MapaDaProva.desenhar(rota, tamanho: pontos, area: FundoMedalha.areaDoMapa(pontos), escala: escala)
+        if let a = await a, let b = await b {
+            let solta = await Task.detached { RecorteMedalha.soltar(medalha) }.value
+            mapa = par(solta, a, b)
+        } else {
+            mapa = nil
+        }
     }
 }
 
@@ -391,8 +543,12 @@ private struct CartazCheio: View {
     let titulo: String
     @Environment(\.dismiss) private var dismiss
     @State private var comoFundo = false
+    @State private var comMapa = true
 
-    private var atual: ImagemPronta { comoFundo ? cartaz.fundo : cartaz.cartaz }
+    private var atual: ImagemPronta {
+        let par = comMapa ? (cartaz.mapa ?? cartaz.dourado) : cartaz.dourado
+        return comoFundo ? par.fundo : par.cartaz
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -411,6 +567,12 @@ private struct CartazCheio: View {
                 .overlay { if comoFundo { RoundedRectangle(cornerRadius: 34).stroke(.white.opacity(0.3), lineWidth: 1) } }
                 .accessibilityLabel(comoFundo ? "Fundo de tela com a medalha: \(titulo)" : "Cartaz da medalha: \(titulo)")
             Spacer(minLength: 0)
+            if cartaz.mapa != nil {
+                Toggle("Mapa da prova no fundo", isOn: $comMapa).font(.subheadline.weight(.semibold)).foregroundStyle(.white).tint(Tema.ouro)
+            } else if cartaz.temPercurso {
+                Text("O mapa da prova não carregou. Confira a internet e abra o cartaz de novo.")
+                    .font(.footnote).foregroundStyle(Tema.laranja)
+            }
             if comoFundo {
                 Text("O relógio é só um exemplo e não sai na imagem. Salve a imagem, abra-a no app Fotos, toque em Compartilhar e escolha usar como fundo de tela.")
                     .font(.footnote).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
