@@ -293,6 +293,47 @@ struct CartazMedalha: View {
     }
 }
 
+/// Fundo da Tela Bloqueada: do tamanho exato da tela, com o alto livre para o relógio e os widgets
+/// e o pé livre para a lanterna e a câmera.
+struct FundoMedalha: View {
+    let m: Maratona
+    let medalha: UIImage
+    let rota: [CLLocationCoordinate2D]
+    let recorde: Bool
+    let tela: CGSize
+
+    var body: some View {
+        let k = tela.width / 393 // desenhado sobre uma tela de 393 pontos
+        let lado = min(300 * k, tela.height * 0.36)
+        VStack(spacing: 0) {
+            Color.clear.frame(height: tela.height * 0.33)
+            Image(uiImage: medalha).resizable().scaledToFill()
+                .frame(width: lado, height: lado)
+                .clipShape(RoundedRectangle(cornerRadius: 24 * k))
+            HStack(spacing: 16 * k) {
+                if rota.count > 1 {
+                    TracoRota(pontos: rota).stroke(Tema.ouro, style: StrokeStyle(lineWidth: 2 * k, lineCap: .round, lineJoin: .round))
+                        .frame(width: 58 * k, height: 58 * k)
+                }
+                VStack(alignment: rota.count > 1 ? .leading : .center, spacing: 0) {
+                    Text(m.rotulo).font(.system(size: 17 * k, weight: .bold)).foregroundStyle(.white)
+                    Text(formatarDuracao(m.tempoSeg)).font(.system(size: 46 * k, weight: .heavy)).monospacedDigit().foregroundStyle(Tema.ouro)
+                    if recorde {
+                        Text("RECORDE PESSOAL").font(.system(size: 10 * k, weight: .bold)).tracking(k).foregroundStyle(.white.opacity(0.75))
+                    }
+                }
+                .lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .padding(.top, 10 * k)
+            .padding(.horizontal, 28 * k)
+            Spacer(minLength: 0)
+        }
+        .frame(width: tela.width, height: tela.height)
+        .background(escuroProva)
+        .environment(\.dynamicTypeSize, .large)
+    }
+}
+
 /// O percurso só como traço, sem mapa.
 private struct TracoRota: Shape {
     let pontos: [CLLocationCoordinate2D]
@@ -310,22 +351,38 @@ private struct TracoRota: Shape {
     }
 }
 
-struct CartazPronto: Identifiable {
-    let id = UUID()
+/// Uma imagem pronta e o arquivo dela para o menu de compartilhar.
+struct ImagemPronta {
     let imagem: UIImage
-    /// arquivo para o menu de compartilhar
     let arquivo: URL
 
-    init?(m: Maratona, medalha: UIImage, rota: [CLLocationCoordinate2D], recorde: Bool, total: Int) {
-        let r = ImageRenderer(content: CartazMedalha(m: m, medalha: medalha, rota: rota, recorde: recorde))
-        r.scale = 3
+    init?(_ conteudo: some View, escala: CGFloat, nome: String) {
+        let r = ImageRenderer(content: conteudo)
+        r.scale = escala
         r.isOpaque = true
         guard let img = r.uiImage, let jpeg = img.jpegData(compressionQuality: 0.93) else { return nil }
-        let nome = m.rotulo.replacingOccurrences(of: "/", with: "-")
-        let url = FileManager.default.temporaryDirectory.appending(path: "Medalha \(nome).jpg")
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(nome.replacingOccurrences(of: "/", with: "-")).jpg")
         guard (try? jpeg.write(to: url)) != nil else { return nil }
         imagem = img
         arquivo = url
+    }
+}
+
+struct CartazPronto: Identifiable {
+    let id = UUID()
+    let cartaz: ImagemPronta
+    let fundo: ImagemPronta
+
+    init?(m: Maratona, medalha: UIImage, rota: [CLLocationCoordinate2D], recorde: Bool, total: Int) {
+        let tela = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
+        let pixels = tela?.nativeBounds.size ?? CGSize(width: 1179, height: 2556)
+        let escala = tela?.nativeScale ?? 3
+        let pontos = CGSize(width: pixels.width / escala, height: pixels.height / escala)
+        guard let cartaz = ImagemPronta(CartazMedalha(m: m, medalha: medalha, rota: rota, recorde: recorde), escala: 3, nome: "Medalha \(m.rotulo)"),
+              let fundo = ImagemPronta(FundoMedalha(m: m, medalha: medalha, rota: rota, recorde: recorde, tela: pontos), escala: escala, nome: "Fundo \(m.rotulo)")
+        else { return nil }
+        self.cartaz = cartaz
+        self.fundo = fundo
     }
 }
 
@@ -333,25 +390,54 @@ private struct CartazCheio: View {
     let cartaz: CartazPronto
     let titulo: String
     @Environment(\.dismiss) private var dismiss
+    @State private var comoFundo = false
+
+    private var atual: ImagemPronta { comoFundo ? cartaz.fundo : cartaz.cartaz }
 
     var body: some View {
-        VStack(spacing: 20) {
-            HStack {
-                Spacer()
+        VStack(spacing: 16) {
+            HStack(spacing: 12) {
+                Picker("Formato", selection: $comoFundo) {
+                    Text("Cartaz").tag(false)
+                    Text("Fundo de tela").tag(true)
+                }
+                .pickerStyle(.segmented)
                 Button { dismiss() } label: { Image(systemName: "xmark").modifier(BotaoRedondoEscuro()) }.accessibilityLabel("Fechar")
             }
             Spacer(minLength: 0)
-            Image(uiImage: cartaz.imagem).resizable().scaledToFit()
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .accessibilityLabel("Cartaz da medalha: \(titulo)")
+            Image(uiImage: atual.imagem).resizable().scaledToFit()
+                .overlay { if comoFundo { RelogioDeExemplo() } }
+                .clipShape(RoundedRectangle(cornerRadius: comoFundo ? 34 : 14))
+                .overlay { if comoFundo { RoundedRectangle(cornerRadius: 34).stroke(.white.opacity(0.3), lineWidth: 1) } }
+                .accessibilityLabel(comoFundo ? "Fundo de tela com a medalha: \(titulo)" : "Cartaz da medalha: \(titulo)")
             Spacer(minLength: 0)
-            ShareLink(item: cartaz.arquivo, preview: SharePreview(titulo, image: Image(uiImage: cartaz.imagem))) {
+            if comoFundo {
+                Text("O relógio é só um exemplo e não sai na imagem. Salve a imagem, abra-a no app Fotos, toque em Compartilhar e escolha usar como fundo de tela.")
+                    .font(.footnote).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
+            }
+            ShareLink(item: atual.arquivo, preview: SharePreview(titulo, image: Image(uiImage: atual.imagem))) {
                 Label("Compartilhar ou salvar", systemImage: "square.and.arrow.up")
             }
             .buttonStyle(BotaoPrincipal())
         }
         .padding(20)
         .background(.black)
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// Mostra na prévia onde o relógio e os botões da Tela Bloqueada vão ficar.
+private struct RelogioDeExemplo: View {
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            Text("9:41").font(.system(size: w * 0.25, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                .position(x: w / 2, y: h * 0.165)
+            ForEach([0.17, 0.83], id: \.self) { x in
+                Circle().fill(.white.opacity(0.18)).frame(width: w * 0.125).position(x: w * x, y: h * 0.92)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
