@@ -12,7 +12,8 @@ import { criarDespesa } from '~/models/despesas.server'
 
 /** O filtro da Belvo usa a data da compra: sem voltar bastante, as parcelas somem. */
 const MESES_CARTAO = 24
-const MESES_CORRENTE = 14
+/** este e o anterior */
+const MESES_CORRENTE = 2
 const CACHE_MS = 10 * 60_000
 const DIA_MS = 86_400_000
 
@@ -303,7 +304,7 @@ function parcela(nome: string): string | null {
 	return m ? `${Number(m[1])}/${Number(m[2])}` : null
 }
 
-export type DespesaSite = { id: string; nome: string; valor: number; data: Date; createdAt: Date; conta: string }
+export type DespesaSite = { id: string; nome: string; valor: number; data: Date; criada: Date; conta: string }
 type Par = { despesa: DespesaSite; certa: boolean }
 
 /**
@@ -333,7 +334,7 @@ export function casar(transacoes: Transacao[], despesas: DespesaSite[], corrente
 					const dia = d.data.getTime()
 					const distancia = Math.abs(dia - compra)
 					if (perto) {
-						const noDiaDaImportacao = d.data.toISOString().slice(0, 10) === diaBrasilia.format(d.createdAt)
+						const noDiaDaImportacao = d.data.toISOString().slice(0, 10) === diaBrasilia.format(d.criada)
 						if (noDiaDaImportacao || distancia > 5 * DIA_MS) continue
 						if (!melhor || distancia < Math.abs(melhor.data.getTime() - compra)) melhor = d
 					} else if (!melhor && dia >= compra - 5 * DIA_MS && dia <= fim) melhor = d
@@ -442,9 +443,12 @@ async function analisar(transacoes: Transacao[], conta: ContaBanco) {
 		? (
 				await db.despesas.findMany({
 					where: { data: { gte: new Date(Date.parse(primeira) - 5 * DIA_MS) } },
-					select: { id: true, nome: true, valor: true, data: true, createdAt: true, conta: true },
+					select: { id: true, nome: true, valor: true, data: true, conta: true },
 				})
-			).filter((d) => pertence(conta, d.conta))
+			)
+				.filter((d) => pertence(conta, d.conta))
+				// despesas antigas não têm createdAt, e o Prisma recusa a leitura; o id guarda o mesmo momento
+				.map((d) => ({ ...d, criada: new Date(Number.parseInt(d.id.slice(0, 8), 16) * 1000) }))
 		: []
 	const ligadas = new Set(
 		(
@@ -495,8 +499,10 @@ export async function obterFatura(origem: string, contaId: string | null, pedida
 	const meses = periodos(MESES_CORRENTE).map((p) => p.mes)
 	const mes = corrente ? (pedida && meses.includes(pedida) ? pedida : meses[0]) : null
 	const transacoes = await lerTransacoes(origem, conta, mes)
-	const faturas = corrente ? meses : [...new Set(transacoes.map((t) => t.fatura))].sort().reverse()
-	const atual = corrente ? meses[0] : (faturaAtual(transacoes) ?? faturas[0] ?? null)
+	const todas = corrente ? meses : [...new Set(transacoes.map((t) => t.fatura))].sort().reverse()
+	const atual = corrente ? meses[0] : (faturaAtual(transacoes) ?? todas[0] ?? null)
+	// as futuras, a atual e a anterior: o que é mais antigo já foi conferido
+	const faturas = atual ? todas.slice(0, todas.indexOf(atual) + 2) : todas
 	const fatura = mes ?? (pedida && faturas.includes(pedida) ? pedida : atual)
 	const categorias = await listarCategoriasDespesa()
 
