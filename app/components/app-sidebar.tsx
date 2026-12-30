@@ -1,6 +1,6 @@
 "use client";
 
-import { Link, useLocation } from "react-router";
+import { Form, Link, useLocation } from "react-router";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
 	Home01Icon,
@@ -12,10 +12,12 @@ import {
 	Target01Icon,
 	Medal01Icon,
 	Calendar03Icon,
+	Logout01Icon,
 } from "@hugeicons/core-free-icons";
 import {
 	Sidebar,
 	SidebarContent,
+	SidebarFooter,
 	SidebarGroup,
 	SidebarGroupContent,
 	SidebarGroupLabel,
@@ -88,7 +90,7 @@ export function getNavAtual(
 	return null;
 }
 
-export function AppSidebar() {
+export function AppSidebar({ nome }: { nome: string }) {
 	const location = useLocation();
 
 	return (
@@ -130,6 +132,19 @@ export function AppSidebar() {
 					</SidebarGroup>
 				))}
 			</SidebarContent>
+			<SidebarFooter>
+				<p className='truncate px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden'>{nome}</p>
+				<SidebarMenu>
+					<SidebarMenuItem>
+						<Form method='post' action='/sair'>
+							<SidebarMenuButton type='submit' tooltip='Sair'>
+								<HugeiconsIcon icon={Logout01Icon} strokeWidth={2} className='opacity-60' />
+								<span>Sair</span>
+							</SidebarMenuButton>
+						</Form>
+					</SidebarMenuItem>
+				</SidebarMenu>
+			</SidebarFooter>
 			<SidebarRail />
 		</Sidebar>
 	);

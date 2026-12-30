@@ -1,4 +1,5 @@
 import {
+	data,
 	isRouteErrorResponse,
 	Links,
 	Meta,
@@ -9,6 +10,7 @@ import {
 } from "react-router";
 
 import type { Route } from "./+types/root";
+import { exigirLogin, renovarSessao, usuarioLogado } from "~/lib/auth.server";
 import { garantirVponto } from "~/models/vdot-config.server";
 import { definirVponto, vpontoEmUso } from "~/lib/zonas-pace";
 import { AppSidebar, getNavAtual } from "./components/app-sidebar";
@@ -21,6 +23,10 @@ import { Toaster } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { MarcaIcone } from "~/components/marca";
 import "./app.css";
+
+export const middleware: Route.MiddlewareFunction[] = [
+	async ({ request }, next) => (await exigirLogin(request)) ?? next(),
+];
 
 export const links: Route.LinksFunction = () => [
 	{ rel: "preconnect", href: "https://fonts.googleapis.com" },
@@ -56,14 +62,20 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 /** O VPONTO em uso vem do banco; as zonas do navegador são derivadas dele. */
-export async function loader({}: Route.LoaderArgs) {
+export async function loader({ request }: Route.LoaderArgs) {
+	const usuario = await usuarioLogado(request);
+	if (!usuario) return data({ vponto: null, nome: null }); // tela de login
 	await garantirVponto();
-	return { vponto: vpontoEmUso() };
+	return data(
+		{ vponto: vpontoEmUso(), nome: usuario.nome },
+		{ headers: { "Set-Cookie": await renovarSessao(request) } },
+	);
 }
 
 export default function App({ loaderData }: Route.ComponentProps) {
-	definirVponto(loaderData.vponto);
+	if (loaderData.vponto != null) definirVponto(loaderData.vponto);
 	const location = useLocation();
+	if (location.pathname === "/login" || loaderData.nome == null) return <Outlet />;
 	const isKioskRoute = location.pathname === "/kiosk";
 	const navAtual = getNavAtual(location.pathname);
 
@@ -78,7 +90,7 @@ export default function App({ loaderData }: Route.ComponentProps) {
 
 	return (
 		<SidebarProvider>
-			<AppSidebar />
+			<AppSidebar nome={loaderData.nome} />
 			<SidebarInset>
 				<header className='flex h-14 items-center gap-2 border-b px-4'>
 					<SidebarTrigger />

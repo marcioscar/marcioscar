@@ -6,6 +6,7 @@
     "build": "npx prisma generate && react-router build",
     "dev": "react-router dev",
     "start": "react-router-serve ./build/server/index.js",
+    "criar-acesso": "node --env-file=.env scripts/criar-acesso.mjs",
     "typecheck": "react-router typegen && tsc"
   },
   "dependencies": {

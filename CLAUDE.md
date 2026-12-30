@@ -31,6 +31,8 @@ No test suite is configured.
 
 **File uploads:** [app/models/pocketbase.server.ts](app/models/pocketbase.server.ts) uploads expense receipts to a self-hosted PocketBase instance and returns a public URL stored in `despesas.comprovante`.
 
+**Login:** o middleware de [app/root.tsx](app/root.tsx) (`exigirLogin` em [app/lib/auth.server.ts](app/lib/auth.server.ts)) fecha todas as rotas, inclusive `.data`, actions e APIs: rota nova já nasce protegida. Só `/login` e `/robots.txt` são abertas; `/api/*` também aceita o `TREINO_API_TOKEN` (app do iPhone). Contas em `Usuario`, criadas com `npm run criar-acesso`. Sem `SESSION_SECRET` ninguém entra no site.
+
 **UI components:** Shadcn/ui components live in [app/components/ui/](app/components/ui/). Feature components are grouped by domain under [app/components/despesas/](app/components/despesas/), [app/components/corridas/](app/components/corridas/), etc. Icons are from `@hugeicons/react`.
 
 **Layout:** [app/root.tsx](app/root.tsx) wraps all routes in a collapsible sidebar layout (`AppSidebar` + `SidebarInset`), except `/kiosk` which renders full-screen without the sidebar.
@@ -44,6 +46,7 @@ Required in `.env`:
 - `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN` — Strava OAuth credentials
 - `POCKETBASE_URL`, `POCKETBASE_ADMIN_EMAIL`, `POCKETBASE_ADMIN_PASSWORD`, `POCKETBASE_COLLECTION`, `POCKETBASE_FIELD` — PocketBase file storage
 - `MAPBOX_ACCESS_TOKEN` — Mapbox for route maps on the Corridas page
+- `SESSION_SECRET` — assina a sessão do login, 32+ caracteres (`openssl rand -hex 32`)
 - `TREINO_API_TOKEN` — bearer token for `GET /api/treino-semana` (used by the iOS app in `ios/`)
 
 ## MongoDB / Prisma Notes

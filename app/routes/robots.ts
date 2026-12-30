@@ -1,6 +1,6 @@
 import type { Route } from "./+types/robots";
 
-const ROBOTS_TXT_CONTENT = "User-agent: *\nAllow: /\n";
+const ROBOTS_TXT_CONTENT = "User-agent: *\nDisallow: /\n";
 
 export function loader(_: Route.LoaderArgs) {
   return new Response(ROBOTS_TXT_CONTENT, {

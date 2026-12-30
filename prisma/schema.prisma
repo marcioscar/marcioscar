@@ -304,3 +304,14 @@ model CorridaTenis {
     tenisId   String?  @db.ObjectId
     updatedAt DateTime @updatedAt
 }
+
+/// Contas do site (app/lib/auth.server.ts). Criadas com `npm run criar-acesso`.
+model Usuario {
+    /// em minúsculas
+    email     String   @id @map("_id")
+    nome      String
+    /// scrypt, "salt:hash" em hex
+    senhaHash String
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+}

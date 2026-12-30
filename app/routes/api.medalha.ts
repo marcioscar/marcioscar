@@ -2,7 +2,7 @@ import type { Route } from './+types/api.medalha'
 import { abrirFoto, ehMedalha } from '~/models/treino-foto.server'
 
 // GET /api/medalha?id=<id>[&mini=1] — a foto da medalha de uma maratona, para a página Maratonas.
-// Sem token, porque o site é aberto: por isso só abre medalhas. As outras fotos continuam só em /api/fotos-treino.
+// Vale o login do site, sem o token do app: por isso só abre medalhas. As outras fotos continuam só em /api/fotos-treino.
 
 const naoAchou = () => new Response('Medalha não encontrada.', { status: 404, headers: { 'Cache-Control': 'no-store' } })
 
