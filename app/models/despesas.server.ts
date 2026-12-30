@@ -18,6 +18,8 @@ export type DespesaResumo = {
 };
 
 type CriarDespesaInput = {
+	/** Gerado pelo app: repetir o envio não duplica a despesa. */
+	id?: string;
 	nome: string;
 	categoria: string;
 	valor: number;
@@ -265,6 +267,7 @@ export async function criarDespesa(input: CriarDespesaInput): Promise<void> {
 
 	await db.despesas.create({
 		data: {
+			id: input.id,
 			nome,
 			categoria,
 			valor: input.valor,

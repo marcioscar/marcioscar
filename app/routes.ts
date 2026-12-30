@@ -33,5 +33,8 @@ export default [
   route("api/corridas-relogio", "routes/api.corridas-relogio.ts"),
   route("api/musculacao-grupos", "routes/api.musculacao-grupos.ts"),
   route("api/saude-treinos", "routes/api.saude-treinos.ts"),
+  route("api/entrar", "routes/api.entrar.ts"),
+  route("api/financas", "routes/api.financas.ts"),
+  route("api/financas/comprovante", "routes/api.financas.comprovante.ts"),
   route("robots.txt", "routes/robots.ts"),
 ] satisfies RouteConfig;

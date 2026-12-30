@@ -1,5 +1,5 @@
 import { createHash, scryptSync, timingSafeEqual } from 'node:crypto'
-import { createCookieSessionStorage, redirect, type SessionStorage } from 'react-router'
+import { createCookieSessionStorage, redirect, type Session, type SessionStorage } from 'react-router'
 import { exigirTokenTreino } from '~/lib/token-treino.server'
 import { db } from '../../db.server'
 
@@ -10,6 +10,8 @@ import { db } from '../../db.server'
 const SESSAO_SEGUNDOS = 60 * 60 * 24 * 30
 
 export type UsuarioLogado = { email: string; nome: string }
+
+const COOKIE = '__sessao_marcioscar'
 
 let storage: SessionStorage | undefined
 
@@ -22,7 +24,7 @@ function sessoes(): SessionStorage {
 	if (!loginConfigurado()) throw new Error('SESSION_SECRET ausente ou com menos de 32 caracteres.')
 	return (storage ??= createCookieSessionStorage({
 		cookie: {
-			name: '__sessao_marcioscar',
+			name: COOKIE,
 			httpOnly: true,
 			sameSite: 'lax',
 			path: '/',
@@ -77,9 +79,25 @@ export async function entrar(emailDigitado: string, senha: string): Promise<{ co
 	return { cookie: await sessoes().commitSession(s) }
 }
 
+/**
+ * Entrada do app Finanças: devolve a sessão assinada, que ele guarda no Keychain e manda em
+ * `Authorization: Bearer`. Não vence sozinha; trocar a senha (npm run criar-acesso) derruba.
+ */
+export async function entrarPeloApp(email: string, senha: string): Promise<{ token: string } | { erro: string }> {
+	const r = await entrar(email, senha)
+	if ('erro' in r) return r
+	return { token: r.cookie.slice(COOKIE.length + 1).split(';')[0] }
+}
+
+/** Do cookie (navegador) ou do Bearer (app Finanças). */
+async function lerSessao(request: Request): Promise<Session> {
+	const doApp = /^Bearer\s+([^\s;,]+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1]
+	return sessoes().getSession(doApp ? `${COOKIE}=${doApp}` : request.headers.get('Cookie'))
+}
+
 export async function usuarioLogado(request: Request): Promise<UsuarioLogado | null> {
 	if (!loginConfigurado()) return null
-	const s = await sessoes().getSession(request.headers.get('Cookie'))
+	const s = await lerSessao(request)
 	const email = s.get('email')
 	if (typeof email !== 'string' || !email) return null
 	const u = await db.usuario.findUnique({ where: { email } })
@@ -106,12 +124,21 @@ export function destinoSeguro(valor: string | null | undefined): string {
 }
 
 /**
+ * Para as rotas de /api que o token do app de corrida NÃO pode abrir (finanças): o portão deixa
+ * esse token entrar em /api/*, então a própria rota precisa chamar isto.
+ */
+export async function exigirSessao(request: Request): Promise<Response | null> {
+	if (await usuarioLogado(request)) return null
+	return Response.json({ error: 'Entre de novo.' }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
+}
+
+/**
  * O portão, chamado pelo middleware do root em TODO pedido (páginas, `.data`, formulários e APIs).
  * Rota nova já nasce fechada. Em /api/* também entra o app do iPhone, com o TREINO_API_TOKEN.
  */
 export async function exigirLogin(request: Request): Promise<Response | null> {
 	const url = new URL(request.url)
-	if (url.pathname === '/login' || url.pathname === '/robots.txt') return null
+	if (url.pathname === '/login' || url.pathname === '/robots.txt' || url.pathname === '/api/entrar') return null
 	const ehApi = url.pathname.startsWith('/api/')
 	const semToken = ehApi ? exigirTokenTreino(request) : null
 	if (ehApi && !semToken) return null
