@@ -47,6 +47,8 @@ type Transacao = {
 	valor: number
 	/** dia da compra, em Brasília */
 	compra: string
+	/** dia em que entrou (ou vai entrar) na fatura */
+	lancamento: string
 	/** AAAA-MM em que é cobrada */
 	fatura: string
 	/** dia da compra, no mês da fatura */
@@ -90,6 +92,7 @@ function converter(lista: TransacaoBelvo[]): Transacao[] {
 				nome: (t.description ?? '').replace(/\*/g, ' ').replace(/\s+/g, ' ').trim() || 'Sem nome',
 				valor,
 				compra,
+				lancamento: t.accounting_date ?? compra,
 				fatura,
 				data: dataNaFatura(compra, fatura),
 				entrada: t.type === 'INFLOW',
@@ -321,14 +324,28 @@ async function analisar(transacoes: Transacao[], fatura: string) {
 	return { gastos, validas, pendentes, pares }
 }
 
+/** A do último lançamento até hoje: as parcelas futuras já vêm do banco, em faturas que nem abriram. */
+export function faturaAtual(transacoes: Transacao[], hoje = diaBrasilia.format(new Date())): string | null {
+	let ultima: Transacao | null = null
+	for (const t of transacoes) {
+		if (t.lancamento > hoje) continue
+		if (!ultima || t.lancamento > ultima.lancamento || (t.lancamento === ultima.lancamento && t.fatura > ultima.fatura)) {
+			ultima = t
+		}
+	}
+	return ultima?.fatura ?? null
+}
+
 export async function obterFatura(origem: string, pedida: string | null) {
 	const { transacoes, conexao } = await lerExtrato(origem)
 	const faturas = [...new Set(transacoes.map((t) => t.fatura))].sort().reverse()
-	const fatura = pedida && faturas.includes(pedida) ? pedida : (faturas[0] ?? null)
+	const atual = faturaAtual(transacoes) ?? faturas[0] ?? null
+	const fatura = pedida && faturas.includes(pedida) ? pedida : atual
 	const categorias = await listarCategoriasDespesa()
 	const base = {
 		faturas,
 		fatura,
+		atual,
 		categorias,
 		sincronizadoEm: conexao.last_synced_at,
 		conexaoValida: conexao.status === 'valid',

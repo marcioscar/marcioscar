@@ -249,6 +249,7 @@ export default function FaturaNubank({ loaderData }: Route.ComponentProps) {
 								{dados.faturas.map((f) => (
 									<option key={f} value={f}>
 										{nomeFatura(f)}
+										{f === dados.atual ? ' (atual)' : dados.atual && f > dados.atual ? ' (futura)' : ''}
 									</option>
 								))}
 							</select>
@@ -291,7 +292,13 @@ export default function FaturaNubank({ loaderData }: Route.ComponentProps) {
 					</p>
 					<section className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
 						<Cartao
-							titulo={dados.valorFatura != null ? 'Valor da fatura' : 'Fatura aberta até agora'}
+							titulo={
+								dados.valorFatura != null
+									? 'Valor da fatura'
+									: dados.fatura && dados.atual && dados.fatura > dados.atual
+										? 'Parcelas já previstas'
+										: 'Fatura aberta até agora'
+							}
 							valor={moeda(dados.valorFatura ?? soma(itens) - soma(dados.estornos))}
 							nota={`${itens.length} compras`}
 						/>
