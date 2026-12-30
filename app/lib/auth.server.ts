@@ -138,7 +138,8 @@ export async function exigirSessao(request: Request): Promise<Response | null> {
  */
 export async function exigirLogin(request: Request): Promise<Response | null> {
 	const url = new URL(request.url)
-	if (url.pathname === '/login' || url.pathname === '/robots.txt' || url.pathname === '/api/entrar') return null
+	const abertas = ['/login', '/robots.txt', '/api/entrar', '/belvo-cliente.json']
+	if (abertas.includes(url.pathname)) return null
 	const ehApi = url.pathname.startsWith('/api/')
 	const semToken = ehApi ? exigirTokenTreino(request) : null
 	if (ehApi && !semToken) return null

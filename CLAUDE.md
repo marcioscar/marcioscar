@@ -31,7 +31,7 @@ No test suite is configured.
 
 **File uploads:** [app/models/pocketbase.server.ts](app/models/pocketbase.server.ts) uploads expense receipts to a self-hosted PocketBase instance and returns a public URL stored in `despesas.comprovante`.
 
-**Login:** o middleware de [app/root.tsx](app/root.tsx) (`exigirLogin` em [app/lib/auth.server.ts](app/lib/auth.server.ts)) fecha todas as rotas, inclusive `.data`, actions e APIs: rota nova já nasce protegida. Só `/login` e `/robots.txt` são abertas; `/api/*` também aceita o `TREINO_API_TOKEN` (app do iPhone). As rotas `/api/financas*` (app Finanças) exigem a sessão de uma conta (`exigirSessao`), não o token. Contas em `Usuario`, criadas com `npm run criar-acesso`. Sem `SESSION_SECRET` ninguém entra no site.
+**Login:** o middleware de [app/root.tsx](app/root.tsx) (`exigirLogin` em [app/lib/auth.server.ts](app/lib/auth.server.ts)) fecha todas as rotas, inclusive `.data`, actions e APIs: rota nova já nasce protegida. Só `/login`, `/robots.txt` e `/belvo-cliente.json` (identifica o site no login da Belvo) são abertas; `/api/*` também aceita o `TREINO_API_TOKEN` (app do iPhone). As rotas `/api/financas*` (app Finanças) exigem a sessão de uma conta (`exigirSessao`), não o token. Contas em `Usuario`, criadas com `npm run criar-acesso`. Sem `SESSION_SECRET` ninguém entra no site.
 
 **App Finanças:** [ios/Financas/](ios/Financas/) é um app de iPhone separado do de treino. Entra com a conta do site (`POST /api/entrar`) e usa `/api/financas` ([app/models/financas-app.server.ts](app/models/financas-app.server.ts)).
 

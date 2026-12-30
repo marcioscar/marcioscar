@@ -38,5 +38,6 @@ export default [
   route("api/entrar", "routes/api.entrar.ts"),
   route("api/financas", "routes/api.financas.ts"),
   route("api/financas/comprovante", "routes/api.financas.comprovante.ts"),
+  route("belvo-cliente.json", "routes/belvo-cliente.ts"),
   route("robots.txt", "routes/robots.ts"),
 ] satisfies RouteConfig;

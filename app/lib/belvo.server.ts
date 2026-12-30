@@ -45,7 +45,6 @@ function decifrar(valor: string | null): string | null {
 type Metadados = {
 	authorization_endpoint: string
 	token_endpoint: string
-	registration_endpoint: string
 }
 
 const buscar = (url: string, init?: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) })
@@ -59,6 +58,8 @@ async function lerMetadados(): Promise<Metadados> {
 }
 
 const CAMINHO_RETORNO = '/contas/nubank/retorno'
+/** Rota aberta (ver exigirLogin): a Belvo lê este arquivo para saber quem está pedindo acesso. */
+export const CAMINHO_CLIENTE = '/belvo-cliente.json'
 
 /** Atrás do proxy o pedido chega em http. */
 export function origemDoSite(request: Request): string {
@@ -75,31 +76,32 @@ const cookieEntrada = createCookie('__belvo_entrada', {
 	maxAge: 600,
 })
 
+/** Identificação do site (OAuth Client ID Metadata Document): o client_id é o endereço do arquivo. */
+export function documentoCliente(request: Request) {
+	const origem = origemDoSite(request)
+	return {
+		client_id: origem + CAMINHO_CLIENTE,
+		client_name: 'Minhas despesas',
+		client_uri: origem,
+		redirect_uris: [origem + CAMINHO_RETORNO],
+		grant_types: ['authorization_code', 'refresh_token'],
+		response_types: ['code'],
+		token_endpoint_auth_method: 'none',
+	}
+}
+
 /** Endereço do login da Belvo e o cookie que confere a volta. */
 export async function iniciarConexao(request: Request): Promise<{ url: string; cookie: string }> {
 	const origem = origemDoSite(request)
 	const m = await lerMetadados()
 	const redirectUri = origem + CAMINHO_RETORNO
-	const r = await buscar(m.registration_endpoint, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({
-			client_name: 'Minhas despesas',
-			redirect_uris: [redirectUri],
-			grant_types: ['authorization_code', 'refresh_token'],
-			response_types: ['code'],
-			token_endpoint_auth_method: 'none',
-		}),
-	})
-	const cliente = (await r.json().catch(() => null)) as { client_id?: string; client_secret?: string } | null
-	if (!r.ok || !cliente?.client_id) throw new ErroBelvo('A Belvo recusou o cadastro do site.')
-
+	const clientId = origem + CAMINHO_CLIENTE
 	const verificador = randomBytes(32).toString('base64url')
 	const estado = randomBytes(16).toString('base64url')
 	const url = new URL(m.authorization_endpoint)
 	url.search = new URLSearchParams({
 		response_type: 'code',
-		client_id: cliente.client_id,
+		client_id: clientId,
 		redirect_uri: redirectUri,
 		scope: ESCOPOS,
 		state: estado,
@@ -108,16 +110,14 @@ export async function iniciarConexao(request: Request): Promise<{ url: string; c
 		resource: MCP_URL,
 	}).toString()
 	const cookie = await cookieEntrada.serialize({
-		dados: cifrar(
-			JSON.stringify({ estado, verificador, clientId: cliente.client_id, clientSecret: cliente.client_secret ?? null }),
-		),
+		dados: cifrar(JSON.stringify({ estado, verificador, clientId })),
 	})
 	return { url: url.href, cookie }
 }
 
 type Tokens = { access_token?: string; refresh_token?: string; expires_in?: number }
 
-async function pedirToken(campos: Record<string, string>, clientId: string, clientSecret: string | null) {
+async function pedirToken(campos: Record<string, string>, clientId: string) {
 	const m = await lerMetadados()
 	const r = await buscar(m.token_endpoint, {
 		method: 'POST',
@@ -125,7 +125,6 @@ async function pedirToken(campos: Record<string, string>, clientId: string, clie
 		body: new URLSearchParams({
 			...campos,
 			client_id: clientId,
-			...(clientSecret ? { client_secret: clientSecret } : {}),
 			resource: MCP_URL,
 		}),
 	})
@@ -145,9 +144,11 @@ export async function concluirConexao(request: Request): Promise<string> {
 	const guardado = (await cookieEntrada.parse(request.headers.get('Cookie'))) as { dados?: string } | null
 	const texto = decifrar(guardado?.dados ?? null)
 	const entrada = texto
-		? (JSON.parse(texto) as { estado: string; verificador: string; clientId: string; clientSecret: string | null })
+		? (JSON.parse(texto) as { estado: string; verificador: string; clientId: string })
 		: null
 	const code = url.searchParams.get('code')
+	const recusa = url.searchParams.get('error')
+	if (recusa) console.error('A Belvo recusou a conexão:', recusa, url.searchParams.get('error_description'))
 	if (!entrada || !code || url.searchParams.get('state') !== entrada.estado) {
 		throw new ErroBelvo('A conexão com a Belvo não foi concluída. Tente de novo.')
 	}
@@ -160,11 +161,9 @@ export async function concluirConexao(request: Request): Promise<string> {
 			code_verifier: entrada.verificador,
 		},
 		entrada.clientId,
-		entrada.clientSecret,
 	)
 	const dados = {
 		clientId: entrada.clientId,
-		clientSecret: entrada.clientSecret ? cifrar(entrada.clientSecret) : null,
 		refreshToken: null,
 		...tokens,
 	}
@@ -182,7 +181,6 @@ async function renovar(origem: string): Promise<string> {
 	const tokens = await pedirToken(
 		{ grant_type: 'refresh_token', refresh_token: refresh },
 		c.clientId,
-		decifrar(c.clientSecret),
 	)
 	await db.conexaoBelvo.update({ where: { origem }, data: tokens })
 	return decifrar(tokens.accessToken)!

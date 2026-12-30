@@ -322,7 +322,6 @@ model conexaoBelvo {
     origem       String    @id @map("_id")
     clientId     String
     /// cifrados com a SESSION_SECRET (app/lib/belvo.server.ts)
-    clientSecret String?
     accessToken  String?
     refreshToken String?
     expiraEm     DateTime?

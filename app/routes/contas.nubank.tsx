@@ -272,11 +272,11 @@ export default function FaturaNubank({ loaderData }: Route.ComponentProps) {
 							Tentar de novo
 						</Button>
 					) : (
-						<Form method='post'>
-							<Button type='submit' name='intent' value='conectar' disabled={navegando}>
-								{navegando ? 'Abrindo…' : 'Entrar na Belvo'}
+						<acao.Form method='post'>
+							<Button type='submit' name='intent' value='conectar' disabled={acao.state !== 'idle'}>
+								{acao.state !== 'idle' ? 'Abrindo…' : 'Entrar na Belvo'}
 							</Button>
-						</Form>
+						</acao.Form>
 					)}
 				</section>
 			)}
