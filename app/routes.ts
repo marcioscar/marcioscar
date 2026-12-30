@@ -11,6 +11,8 @@ export default [
   route("corridas/:stravaId", "routes/corridas.$stravaId.tsx"),
   route("maratonas", "routes/maratonas.tsx"),
   route("contas", "routes/contas.tsx"),
+  route("contas/nubank", "routes/contas.nubank.tsx"),
+  route("contas/nubank/retorno", "routes/contas.nubank.retorno.ts"),
   route("biblioteca", "routes/biblioteca.tsx"),
   route("treinamento", "routes/treinamento.tsx"),
   route("treinos", "routes/treinos.tsx"),

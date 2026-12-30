@@ -571,6 +571,11 @@ export default function Contas() {
 						isSubmitting={isSubmittingCategoria}
 						categorias={categorias}
 					/>
+					<Button variant='outline' nativeButton={false} render={<Link to='/contas/nubank' />}>
+						{navigation.location?.pathname === "/contas/nubank"
+							? "Buscando…"
+							: "Buscar do Nubank"}
+					</Button>
 					<ImportarPdfDialog categorias={categorias} />
 					<DespesaFormDialog
 						open={dialogNovoOpen}

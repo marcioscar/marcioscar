@@ -315,3 +315,26 @@ model Usuario {
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 }
+
+/// Login do site na Belvo (Open Finance). Um por endereço: o do localhost não derruba o de produção
+model conexaoBelvo {
+    /// origem do site, ex.: https://exemplo.com
+    origem       String    @id @map("_id")
+    clientId     String
+    /// cifrados com a SESSION_SECRET (app/lib/belvo.server.ts)
+    clientSecret String?
+    accessToken  String?
+    refreshToken String?
+    expiraEm     DateTime?
+    updatedAt    DateTime  @updatedAt
+}
+
+/// Transações do banco que já foram tratadas na tela /contas/nubank
+model lancamentoBelvo {
+    /// data e hora da compra + valor + parcela (não muda se o banco for reconectado)
+    chave     String   @id @map("_id")
+    /// confirmada (criou a despesa), existente (já estava no site) ou pulada
+    status    String
+    despesaId String?
+    createdAt DateTime @default(now())
+}
