@@ -29,6 +29,7 @@ const LISTA_CONTAS = [
 	"Cartão Itau",
 	"Nubank",
 	"Cartão Camila",
+	"Cartão Marcio",
 ] as const;
 
 function ordenarAlfabetico(valores: readonly string[]): string[] {

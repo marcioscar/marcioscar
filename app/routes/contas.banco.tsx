@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Form, Link, redirect, useFetcher, useNavigation, useRevalidator, useSubmit } from 'react-router'
 import { toast } from 'sonner'
-import type { Route } from './+types/contas.nubank'
-import { PESSOA_PADRAO, PESSOAS_DESPESA } from '~/components/despesas/despesa-options'
+import type { Route } from './+types/contas.banco'
+import { CONTAS_DESPESA, PESSOA_PADRAO, PESSOAS_DESPESA } from '~/components/despesas/despesa-options'
 import { Button } from '~/components/ui/button'
 import { Checkbox } from '~/components/ui/checkbox'
 import { Input } from '~/components/ui/input'
@@ -16,10 +16,10 @@ import {
 	pularCompra,
 	situacaoAtualizacao,
 	type ItemFatura,
-} from '~/models/nubank.server'
+} from '~/models/banco.server'
 
 export function meta() {
-	return [{ title: 'Fatura do Nubank' }]
+	return [{ title: 'Lançamentos do banco' }]
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -27,13 +27,13 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const params = new URL(request.url).searchParams
 	const comum = { falhou: params.has('falhou'), atualizacao: situacaoAtualizacao(origem) }
 	try {
-		return { ...comum, conectada: true, erro: null, dados: await obterFatura(origem, params.get('fatura')) }
+		return { ...comum, conectada: true, erro: null, dados: await obterFatura(origem, params.get('conta'), params.get('fatura')) }
 	} catch (e) {
-		if (!(e instanceof ErroBelvo)) console.error('Fatura do Nubank falhou:', e)
+		if (!(e instanceof ErroBelvo)) console.error('Lançamentos do banco falharam:', e)
 		return {
 			...comum,
 			conectada: !(e instanceof BelvoDesconectada),
-			erro: e instanceof ErroBelvo ? e.message : 'Não foi possível buscar a fatura agora.',
+			erro: e instanceof ErroBelvo ? e.message : 'Não foi possível buscar os lançamentos agora.',
 			dados: null,
 		}
 	}
@@ -43,6 +43,7 @@ export async function action({ request }: Route.ActionArgs) {
 	const origem = origemDoSite(request)
 	const form = await request.formData()
 	const texto = (campo: string) => String(form.get(campo) ?? '').trim()
+	const tela = { origem, conta: texto('banco'), fatura: texto('fatura') }
 	try {
 		switch (texto('intent')) {
 			case 'conectar': {
@@ -50,14 +51,14 @@ export async function action({ request }: Route.ActionArgs) {
 				return redirect(url, { headers: { 'Set-Cookie': cookie } })
 			}
 			case 'atualizar':
-				atualizarNoBanco(origem)
-				return { ok: true, message: 'Consultando o Nubank. Pode levar alguns minutos.' }
+				atualizarNoBanco(origem, tela.conta)
+				return { ok: true, message: 'Consultando o banco. Pode levar alguns minutos.' }
 			case 'ja-lancadas': {
-				const n = await marcarJaLancadas(origem, texto('fatura'))
+				const n = await marcarJaLancadas(tela)
 				return { ok: true, message: `${n} marcadas como já lançadas.` }
 			}
 			case 'pular':
-				await pularCompra(origem, texto('chave'))
+				await pularCompra(tela, texto('chave'))
 				return { ok: true, message: null }
 			case 'desfazer':
 				await desfazerPulo(texto('chave'))
@@ -68,8 +69,9 @@ export async function action({ request }: Route.ActionArgs) {
 				if (Number.isNaN(data.getTime()) || data.toISOString().slice(0, 10) !== dia) {
 					return { ok: false, message: 'Data inválida.' }
 				}
-				await confirmarCompra(origem, {
+				await confirmarCompra(tela, {
 					chave: texto('chave'),
+					conta: texto('conta'),
 					nome: texto('nome'),
 					categoria: texto('categoria'),
 					data,
@@ -81,7 +83,7 @@ export async function action({ request }: Route.ActionArgs) {
 		}
 		return { ok: false, message: 'Ação desconhecida.' }
 	} catch (e) {
-		if (!(e instanceof ErroBelvo)) console.error('Ação da fatura do Nubank falhou:', e)
+		if (!(e instanceof ErroBelvo)) console.error('Ação nos lançamentos do banco falhou:', e)
 		return { ok: false, message: e instanceof Error ? e.message : 'Algo deu errado.' }
 	}
 }
@@ -102,7 +104,18 @@ function useAviso(data: { ok: boolean; message: string | null } | undefined) {
 	}, [data])
 }
 
-function Pendente({ item, categorias }: { item: ItemFatura; categorias: string[] }) {
+type TelaIds = { banco: string; fatura: string }
+
+function CamposTela({ tela }: { tela: TelaIds }) {
+	return (
+		<>
+			<input type='hidden' name='banco' value={tela.banco} />
+			<input type='hidden' name='fatura' value={tela.fatura} />
+		</>
+	)
+}
+
+function Pendente({ item, categorias, tela }: { item: ItemFatura; categorias: string[]; tela: TelaIds }) {
 	const fetcher = useFetcher<typeof action>()
 	useAviso(fetcher.data as { ok: boolean; message: string | null } | undefined)
 	const [categoria, setCategoria] = useState(item.categoria)
@@ -112,6 +125,7 @@ function Pendente({ item, categorias }: { item: ItemFatura; categorias: string[]
 	return (
 		<li className='px-4 py-3'>
 			<fetcher.Form method='post' className='grid gap-3'>
+				<CamposTela tela={tela} />
 				<input type='hidden' name='chave' value={item.chave} />
 				{brassaco && <input type='hidden' name='brassaco' value='on' />}
 				<div className='flex items-start justify-between gap-3'>
@@ -123,10 +137,10 @@ function Pendente({ item, categorias }: { item: ItemFatura; categorias: string[]
 				</div>
 				{item.parecida && (
 					<p className='text-xs text-alerta'>
-						{item.parecida.certa ? 'Parece já lançada' : 'Mesmo valor de uma despesa do site'}: {item.parecida.nome}
+						{item.parecida.certa ? 'Parece já lançada' : 'Mesmo valor de uma despesa do site'}: {item.parecida.nome}, em {diaMes(item.parecida.data)}
 					</p>
 				)}
-				<div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
+				<div className='grid grid-cols-2 gap-3 sm:grid-cols-5'>
 					<label className='grid gap-1 text-xs text-muted-foreground'>
 						<span>
 							Categoria
@@ -150,8 +164,17 @@ function Pendente({ item, categorias }: { item: ItemFatura; categorias: string[]
 						<Input type='date' name='data' defaultValue={item.data} required className='text-foreground' />
 					</label>
 					<label className='grid gap-1 text-xs text-muted-foreground'>
+						Conta
+						<select name='conta' required defaultValue={item.conta} className={`${SELECT} text-foreground`}>
+							<option value=''>Escolha</option>
+							{CONTAS_DESPESA.map((c) => (
+								<option key={c}>{c}</option>
+							))}
+						</select>
+					</label>
+					<label className='grid gap-1 text-xs text-muted-foreground'>
 						Quem fez
-						<select name='pessoa' defaultValue={PESSOA_PADRAO} className={`${SELECT} text-foreground`}>
+						<select name='pessoa' defaultValue={PESSOAS_DESPESA.find((p) => item.conta.endsWith(` ${p}`)) ?? PESSOA_PADRAO} className={`${SELECT} text-foreground`}>
 							{PESSOAS_DESPESA.map((p) => (
 								<option key={p}>{p}</option>
 							))}
@@ -207,7 +230,7 @@ function Cartao({ titulo, valor, nota }: { titulo: string; valor: string; nota: 
 	)
 }
 
-export default function FaturaNubank({ loaderData }: Route.ComponentProps) {
+export default function LancamentosBanco({ loaderData }: Route.ComponentProps) {
 	const { conectada, erro, falhou, dados, atualizacao } = loaderData
 	const acao = useFetcher<typeof action>()
 	useAviso(acao.data as { ok: boolean; message: string | null } | undefined)
@@ -221,6 +244,7 @@ export default function FaturaNubank({ loaderData }: Route.ComponentProps) {
 		return () => clearTimeout(t)
 	}, [atualizacao, revalidate, state])
 
+	const tela = { banco: dados?.conta.id ?? '', fatura: dados?.fatura ?? '' }
 	const itens = dados?.itens ?? []
 	const pendentes = itens.filter((i) => i.situacao === 'pendente')
 	const lancadas = itens.filter((i) => i.situacao === 'lancada')
@@ -234,14 +258,15 @@ export default function FaturaNubank({ loaderData }: Route.ComponentProps) {
 					<Link to='/contas' className='text-sm text-muted-foreground hover:underline'>
 						← Despesas
 					</Link>
-					<h1 className='text-2xl font-bold'>Fatura do Nubank</h1>
+					<h1 className='text-2xl font-bold'>Lançamentos do banco</h1>
 				</div>
 				{dados && (
 					<div className='flex flex-wrap items-center gap-2'>
 						<Form method='get'>
+							<input type='hidden' name='conta' value={dados.conta.id} />
 							<select
 								name='fatura'
-								aria-label='Fatura'
+								aria-label={dados.conta.corrente ? 'Mês' : 'Fatura'}
 								value={dados.fatura ?? ''}
 								disabled={navegando}
 								onChange={(e) => submit(e.currentTarget.form)}
@@ -255,6 +280,7 @@ export default function FaturaNubank({ loaderData }: Route.ComponentProps) {
 							</select>
 						</Form>
 						<acao.Form method='post'>
+							<CamposTela tela={tela} />
 							<Button type='submit' name='intent' value='atualizar' variant='outline' disabled={atualizacao.rodando || acao.state !== 'idle'}>
 								{atualizacao.rodando ? 'Consultando o banco…' : 'Atualizar do banco'}
 							</Button>
@@ -284,11 +310,23 @@ export default function FaturaNubank({ loaderData }: Route.ComponentProps) {
 
 			{dados && (
 				<>
+					<nav aria-label='Contas' className='flex flex-wrap gap-2'>
+						{dados.contas.map((c) => (
+							<Link
+								key={c.id}
+								to={`?conta=${c.id}`}
+								aria-current={c.id === dados.conta.id ? 'page' : undefined}
+								className='rounded-full border px-3 py-1.5 text-sm hover:bg-accent aria-[current=page]:border-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium'>
+								{c.nome}
+							</Link>
+						))}
+						{navegando && <span className='self-center text-sm text-muted-foreground'>Buscando…</span>}
+					</nav>
 					<p className='text-xs text-muted-foreground'>
 						{dados.sincronizadoEm &&
 							`Dados do banco de ${new Date(dados.sincronizadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' })}. `}
 						{atualizacao.mensagem}
-						{!dados.conexaoValida && ' O acesso ao Nubank venceu: reconecte pelo painel da Belvo.'}
+						{!dados.conexaoValida && ' O acesso ao banco venceu: reconecte pelo painel da Belvo.'}
 					</p>
 					<section className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
 						<Cartao
@@ -297,10 +335,14 @@ export default function FaturaNubank({ loaderData }: Route.ComponentProps) {
 									? 'Valor da fatura'
 									: dados.fatura && dados.atual && dados.fatura > dados.atual
 										? 'Parcelas já previstas'
-										: 'Fatura aberta até agora'
+										: dados.conta.corrente
+											? 'Saídas do mês'
+											: dados.fatura && dados.atual && dados.fatura < dados.atual
+												? 'Total da fatura'
+												: 'Fatura aberta até agora'
 							}
 							valor={moeda(dados.valorFatura ?? soma(itens) - soma(dados.estornos))}
-							nota={`${itens.length} compras`}
+							nota={`${itens.length} lançamentos`}
 						/>
 						<Cartao titulo='No site' valor={moeda(soma(lancadas))} nota={`${lancadas.length} lançadas`} />
 						<Cartao titulo='Puladas' valor={moeda(soma(puladas))} nota={`${puladas.length} de fora`} />
@@ -313,12 +355,19 @@ export default function FaturaNubank({ loaderData }: Route.ComponentProps) {
 						</p>
 					)}
 
+					{dados.ignoradas.length > 0 && (
+						<p className='text-sm text-muted-foreground'>
+							Fora da lista, por não ser gasto novo (fatura de cartão ou aplicação):{' '}
+							{dados.ignoradas.map((e) => `${e.nome} ${moeda(e.valor)}`).join(', ')}
+						</p>
+					)}
+
 					<section className='min-w-0 rounded-md border'>
 						<div className='flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3'>
 							<h2 className='text-lg font-semibold'>Falta conferir</h2>
 							{repetidas > 0 && (
 								<acao.Form method='post'>
-									<input type='hidden' name='fatura' value={dados.fatura ?? ''} />
+									<CamposTela tela={tela} />
 									<Button type='submit' name='intent' value='ja-lancadas' variant='outline' disabled={acao.state !== 'idle'}>
 										Marcar {repetidas} como já lançadas
 									</Button>
@@ -326,11 +375,11 @@ export default function FaturaNubank({ loaderData }: Route.ComponentProps) {
 							)}
 						</div>
 						{pendentes.length === 0 ? (
-							<p className='px-4 py-6 text-sm text-muted-foreground'>Nada pendente nesta fatura.</p>
+							<p className='px-4 py-6 text-sm text-muted-foreground'>Nada pendente neste mês.</p>
 						) : (
 							<ul className='divide-y'>
 								{pendentes.map((i) => (
-									<Pendente key={i.chave} item={i} categorias={dados.categorias} />
+									<Pendente key={i.chave} item={i} categorias={dados.categorias} tela={tela} />
 								))}
 							</ul>
 						)}

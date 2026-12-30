@@ -74,6 +74,7 @@ const CONTA_CONFIG: Record<string, ContaConfig> = {
 	"Cartão Itau": { cor: "var(--paleta-2)", Icone: CreditCard },
 	Nubank: { cor: "var(--paleta-6)", Icone: CreditCard },
 	"Cartão Camila": { cor: "var(--paleta-7)", Icone: CreditCard },
+	"Cartão Marcio": { cor: "var(--paleta-5)", Icone: CreditCard },
 };
 
 function getContaConfig(conta: string): ContaConfig {
@@ -86,6 +87,7 @@ const PALETA_CONTA = [
 	"var(--paleta-2)",
 	"var(--paleta-6)",
 	"var(--paleta-7)",
+	"var(--paleta-5)",
 	...PALETA_GRAFICOS,
 ] as const;
 

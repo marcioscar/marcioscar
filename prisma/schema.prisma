@@ -328,7 +328,7 @@ model conexaoBelvo {
     updatedAt    DateTime  @updatedAt
 }
 
-/// Transações do banco que já foram tratadas na tela /contas/nubank
+/// Transações do banco que já foram tratadas na tela /contas/banco
 model lancamentoBelvo {
     /// data e hora da compra + valor + parcela (não muda se o banco for reconectado)
     chave     String   @id @map("_id")
